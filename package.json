@@ -1,0 +1,13 @@
+{
+  "name": "promixte",
+  "version": "6.0.0",
+  "private": true,
+  "description": "ProMixte — application sociale, marché et appels de Kinshasa : comptes, médias, portefeuille, WebRTC, PWA",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
