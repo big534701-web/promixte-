@@ -6,8 +6,6 @@ services:
     buildCommand: npm install
     startCommand: node server.js
     envVars:
-      - key: ADMIN_SETUP_KEY
-        sync: false
       - key: PAYMENTS_DEMO
         value: "1"
       - key: PAY_USD_RATE
