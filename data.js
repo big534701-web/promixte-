@@ -4,7 +4,7 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
-  PM.VERSION = "7.4.0";
+  PM.VERSION = "8.0.0";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -48,6 +48,7 @@
 
   /* ---------------- icônes ---------------- */
   var ICONS = {
+    mic: '<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     home: '<path d="M3 10.6 12 3l9 7.6V21h-6.2v-6.2H9.2V21H3z"/>',
     video: '<rect x="2.6" y="5" width="18.8" height="14" rx="4"/><path d="M10 9.3 15 12l-5 2.7z" fill="currentColor" stroke="none"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',

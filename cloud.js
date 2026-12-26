@@ -88,6 +88,8 @@
     db.sales = state.sales || [];
     db.follows = state.follows || [];
     db.notifications = state.notifications || [];
+    db.notifUnread = state.notifUnread || 0;
+    db.msgUnread = state.msgUnread || 0;
     db.likes = []
       .concat((state.posts || []).filter(function (p) { return p.liked; }).map(function (p) { return p.id; }))
       .concat((state.reels || []).filter(function (r) { return r.liked; }).map(function (r) { return r.id; }));
@@ -141,6 +143,17 @@
     if (es) { try { es.close(); } catch (e) {} }
     es = new EventSource("/api/events?token=" + encodeURIComponent(token));
     es.addEventListener("update", function () { notify(); scheduleSync(); });
+    es.addEventListener("typing", function (ev) {
+      var data = {};
+      try { data = JSON.parse(ev.data || "{}"); } catch (e) { return; }
+      var line = document.getElementById("typingLine");
+      if (!line) return;
+      var open = PM.db && PM.db.ui && PM.db.ui.params ? PM.db.ui.params.id : null;
+      if (open !== data.from) return;
+      line.textContent = data.kind === "audio" ? "enregistre un vocal…" : "est en train d'écrire…";
+      clearTimeout(line._t);
+      line._t = setTimeout(function () { line.textContent = ""; }, 3000);
+    });
     es.onmessage = scheduleSync;
     es.onerror = function () { /* reconnexion automatique du navigateur */ };
   }
@@ -418,6 +431,27 @@
     if (el) el.remove();
   }
 
+  cloud.sendAudio = function (to, file, seconds) {
+    return upload(file).then(function (info) {
+      return api("/messages", { method: "POST", body: { to: to, audio: info.url, duration: seconds } });
+    }).then(function () { return refresh(); });
+  };
+
+  var typingAt = 0;
+  cloud.typing = function (to, kind) {
+    var t = Date.now();
+    if (t - typingAt < 1500) return;
+    typingAt = t;
+    api("/typing", { method: "POST", body: { to: to, kind: kind } }).catch(function () {});
+  };
+
+  cloud.markNotifsRead = function () {
+    api("/notifications/read", { method: "POST" }).then(function () {
+      if (PM.db) PM.db.notifUnread = 0;
+      PM.render();
+    }).catch(function () {});
+  };
+
   cloud.sharePost = function (post) {
     var link = shareLink(post && post.id);
     var text = "Regarde sur ProMixte : " + link;
@@ -553,6 +587,13 @@
   };
 
   function patchActions() {
+    patch("markAllRead", function () { cloud.markNotifsRead(); });
+    patch("go", function (orig, el) {
+      orig(el);
+      if (el && el.dataset && el.dataset.route === "notifications") {
+        setTimeout(function () { cloud.markNotifsRead(); }, 400);
+      }
+    });
     patch("share", function (orig, el) {
       var post = PM.postById ? PM.postById(el.dataset.id) : null;
       cloud.sharePost(post || { id: el.dataset.id });

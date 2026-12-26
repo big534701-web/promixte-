@@ -630,3 +630,12 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .pm-empty{font-size:.85rem;color:#6b7691;margin:0 0 12px}
 .auth-link{display:block;width:100%;margin-top:14px;background:none;border:0;color:var(--blue);
   font-size:.86rem;font-weight:700;padding:10px;text-align:center}
+
+/* ---------- chat : vocal, frappe ---------- */
+.typing{min-height:16px;padding:0 16px;font-size:.74rem;color:#6b7691;font-style:italic}
+.bubble.audio{padding:8px 10px}
+.bubble audio{width:210px;max-width:60vw;display:block}
+.bubble .cap{font-size:.8rem;margin-top:6px}
+.chat-input .mic{background:#eef1f8;color:#2b3a5f}
+.chat-input .mic.recording{background:#e11d48;color:#fff;animation:pulseMic 1s infinite}
+@keyframes pulseMic{0%,100%{opacity:1}50%{opacity:.55}}

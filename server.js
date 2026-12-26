@@ -227,7 +227,7 @@ async function initStorage() {
 const storageReady = initStorage();
 
 /* ---------------- diffusion temps réel ---------------- */
-const clients = new Set();
+const clients = new Map();
 let signalSeq = 1;
 const signals = [];
 function pruneSignals() {
@@ -237,16 +237,26 @@ function pruneSignals() {
 }
 function broadcast() {
   const payload = "event: update\ndata: {}\n\n";
-  clients.forEach((res) => {
+  clients.forEach((userId, res) => {
+    try { res.write(payload); } catch (e) { clients.delete(res); }
+  });
+}
+
+/* événement envoyé à un seul utilisateur (en train d'écrire, appel entrant) */
+function sendTo(userId, event, data) {
+  const payload = "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n";
+  clients.forEach((owner, res) => {
+    if (owner !== userId) return;
     try { res.write(payload); } catch (e) { clients.delete(res); }
   });
 }
 setInterval(() => {
-  clients.forEach((res) => { try { res.write(": ping\n\n"); } catch (e) { clients.delete(res); } });
+  clients.forEach((userId, res) => { try { res.write(": ping\n\n"); } catch (e) { clients.delete(res); } });
 }, 25000).unref();
 
 /* ---------------- vues ---------------- */
 function publicUser(u) {
+  if (!u) return null;
   return {
     id: u.id, name: u.name, handle: u.handle, bio: u.bio || "",
     city: u.city || "Kinshasa", commune: u.commune || "",
@@ -309,7 +319,13 @@ function stateFor(meId) {
       const other = m.from === meId ? m.to : m.from;
       if (!userById(other)) return;
       if (!threads[other]) threads[other] = { unread: 0, messages: [] };
-      threads[other].messages.push({ by: m.from === meId ? "me" : m.from, text: m.text, t: hhmm(m.at) });
+      threads[other].messages.push({
+        by: m.from === meId ? "me" : m.from,
+        text: m.text,
+        t: hhmm(m.at),
+        audio: m.audio ? m.audio.url : null,
+        duration: m.audio ? m.audio.duration : 0
+      });
       if (m.to === meId && !m.read) threads[other].unread++;
     });
 
@@ -324,7 +340,19 @@ function stateFor(meId) {
       notifications.push({ id: p.id + by, by, type: "like", text: "a aimé ta publication", at: p.createdAt });
     });
   });
+  db.posts.filter((p) => p.by !== meId).slice(-40).forEach((p) => {
+    const author = userById(p.by);
+    if (!author) return;
+    notifications.push({
+      id: "post-" + p.id, by: p.by, type: "post", postId: p.id,
+      text: "a publié quelque chose", at: p.createdAt
+    });
+  });
   notifications.sort((a, b) => b.at - a.at);
+  notifications.splice(60);
+  const seenAt = Number((db.notifRead || {})[meId] || 0);
+  const notifUnread = notifications.filter((n) => n.at > seenAt).length;
+  const msgUnread = Object.keys(threads).reduce((s2, k) => s2 + (threads[k].unread || 0), 0);
 
   return {
     me: Object.assign(publicUser(me), {
@@ -359,8 +387,11 @@ function stateFor(meId) {
       Object.assign(mapOrder(o), { seller: "me" })),
     follows: db.follows.filter((f) => f.from === meId).map((f) => f.to),
     notifications: notifications.slice(0, 20).map((n) => ({
-      id: n.id, by: n.by, type: n.type, text: n.text, t: relative(n.at)
-    }))
+      id: n.id, by: n.by, type: n.type, text: n.text, t: relative(n.at),
+      at: n.at, postId: n.postId || null
+    })),
+    notifUnread: notifUnread,
+    msgUnread: msgUnread
   };
 }
 
@@ -379,6 +410,12 @@ const MIME = {
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".mov": "video/quicktime",
+  ".weba": "audio/webm",
+  ".m4a": "audio/mp4",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".aac": "audio/aac",
   ".webmanifest": "application/manifest+json",
   ".ico": "image/x-icon"
 };
@@ -671,11 +708,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "7.4.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "8.0.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "7.4.0",
+      ok: true, app: "promixte", users: db.users.length, version: "8.0.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -934,10 +971,12 @@ async function handleApi(req, res, url) {
     const type = String(req.headers["content-type"] || "").split(";")[0].trim();
     const map = {
       "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/heic": ".heic", "image/heif": ".heif",
-      "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"
+      "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov",
+      "audio/webm": ".weba", "audio/mp4": ".m4a", "audio/mpeg": ".mp3",
+      "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/x-m4a": ".m4a", "audio/aac": ".aac"
     };
     const ext = map[type];
-    if (!ext) return fail(res, 415, "Format non supporté (JPEG, PNG, WEBP, GIF, MP4, WEBM)");
+    if (!ext) return fail(res, 415, "Format non supporté (images, vidéos, audio)");
     const name = uid("f") + ext;
     let size = 0;
     try {
@@ -960,7 +999,7 @@ async function handleApi(req, res, url) {
     }
     return json(res, 201, {
       url: url,
-      type: /mp4|webm|mov/.test(ext) ? "video" : "image",
+      type: /\.(mp4|webm|mov)$/.test(ext) ? "video" : (/\.(weba|m4a|mp3|ogg|wav|aac)$/.test(ext) ? "audio" : "image"),
       size: size,
       storage: REMOTE && url.indexOf(SB_PUBLIC) === 0 ? "supabase" : "local"
     });
@@ -1105,9 +1144,12 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const to = String(body.to || "");
     const text = clamp(body.text, 1000).trim();
+    const rawAudio = typeof body.audio === "string" ? uploadRef(body.audio) : null;
+    const duration = Math.max(0, Math.min(600, Number(body.duration) || 0));
     if (!userById(to)) return fail(res, 404, "Destinataire introuvable");
-    if (!text) return fail(res, 400, "Message vide");
+    if (!text && !rawAudio) return fail(res, 400, "Message vide");
     const message = { id: uid("m"), from: user.id, to, text, at: now(), read: false };
+    if (rawAudio) message.audio = { url: rawAudio, duration: Math.round(duration) };
     db.messages.push(message);
     saveDb(); broadcast();
     return json(res, 201, { message: { by: "me", text, t: hhmm(message.at) } });
@@ -1121,6 +1163,21 @@ async function handleApi(req, res, url) {
       if (msg.from === other && msg.to === user.id && !msg.read) { msg.read = true; changed = true; }
     });
     if (changed) { saveDb(); broadcast(); }
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/notifications/read" && method === "POST") {
+    db.notifRead = db.notifRead || {};
+    db.notifRead[user.id] = now();
+    saveDb();
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/typing" && method === "POST") {
+    const body = await readBody(req);
+    const to = String(body.to || "");
+    if (!userById(to)) return json(res, 200, { ok: true });
+    sendTo(to, "typing", { from: user.id, kind: body.kind === "audio" ? "audio" : "text" });
     return json(res, 200, { ok: true });
   }
 
@@ -1305,7 +1362,7 @@ function createServer() {
         });
         res.write("retry: 3000\n\n");
         res.write("event: ready\ndata: {}\n\n");
-        clients.add(res);
+        clients.set(res, user.id);
         req.on("close", () => clients.delete(res));
         return;
       }

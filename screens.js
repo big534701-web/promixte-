@@ -101,7 +101,7 @@
         '<div class="logo-row"><span class="logo-dots"><i></i><i></i><i></i><i></i></span><b>ProMixte</b></div>' +
         '<button class="icon-btn" data-action="go" data-route="search">' + ico("search") + "</button>" +
         '<button class="icon-btn" data-action="go" data-route="notifications" style="position:relative">' + ico("bell") +
-          (db.notifications.length ? '<span class="badge" style="position:absolute;top:-2px;right:-4px">' + db.notifications.length + "</span>" : "") + "</button>" +
+          ((db.notifUnread || 0) ? '<span class="badge" style="position:absolute;top:-2px;right:-4px">' + db.notifUnread + "</span>" : "") + "</button>" +
         '<button class="icon-btn" data-action="go" data-route="messages" style="position:relative">' + ico("chat") +
           (PM.unreadTotal() ? '<span class="badge" style="position:absolute;top:-2px;right:-4px">' + PM.unreadTotal() + "</span>" : "") + "</button>" +
       "</div>" +
@@ -508,9 +508,17 @@
       '<button class="icon-btn" data-action="startCall" data-id="' + id + '" data-mode="audio">' + ico("phone") + "</button>" +
       '<button class="icon-btn" data-action="startCall" data-id="' + id + '" data-mode="video">' + ico("video") + "</button></div>" +
       '<div class="chat-body" id="chatBody">' + th.messages.map(function (m) {
-        return '<div class="bubble ' + (m.by === "me" ? "me" : "") + '">' + esc(m.text) + '<span class="t">' + esc(m.t) + "</span></div>";
+        var inner = m.audio
+          ? '<audio controls preload="metadata" src="' + esc(m.audio) + '"></audio>' +
+            (m.text ? '<div class="cap">' + esc(m.text) + "</div>" : "")
+          : esc(m.text);
+        return '<div class="bubble ' + (m.by === "me" ? "me" : "") + (m.audio ? " audio" : "") + '">' +
+          inner + '<span class="t">' + esc(m.t) + "</span></div>";
       }).join("") + "</div>" +
-      '<div class="chat-input"><input id="chatText" placeholder="' + L("Écrire un message") + '" autocomplete="off">' +
+      '<div class="typing" id="typingLine"></div>' +
+      '<div class="chat-input">' +
+      '<button class="mic" data-action="recordAudio" data-id="' + id + '" id="micBtn">' + ico("mic") + "</button>" +
+      '<input id="chatText" placeholder="' + L("Écrire un message") + '" autocomplete="off">' +
       '<button data-action="sendMessage" data-id="' + id + '">' + ico("send") + "</button></div>";
   }
 

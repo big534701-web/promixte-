@@ -66,6 +66,27 @@
   function applyFont() {
     document.documentElement.style.setProperty("--font-scale", db.settings.font || 1);
   }
+  var recState = { on: false, rec: null, stream: null, chunks: [], started: 0 };
+  function resetRec() {
+    recState.on = false;
+    recState.rec = null;
+    recState.chunks = [];
+    if (recState.stream) { recState.stream.getTracks().forEach(function (t) { t.stop(); }); recState.stream = null; }
+    var btn = PM.$("#micBtn");
+    if (btn) btn.classList.remove("recording");
+  }
+  function stopAudio() {
+    if (recState.rec && recState.rec.state !== "inactive") {
+      try { recState.rec.stop(); } catch (e) { resetRec(); }
+    } else { resetRec(); }
+  }
+  function sendAudioTo(id, file, secs) {
+    if (!PM.cloud || !PM.cloud.sendAudio) { toast("Audio indisponible hors serveur"); return; }
+    toast("Envoi du vocal…");
+    PM.cloud.sendAudio(id, file, secs).then(function () { toast("Vocal envoyé"); })
+      .catch(function (err) { toast(err.message || "Envoi impossible"); });
+  }
+
   function refresh() { PM.render(); }
 
   function addOrder(o) {
@@ -712,6 +733,48 @@
       else db.threads[id] = { unread: 0, messages: [] };
       PM.save(); closeLayers(); PM.go("chat", { id: id });
     },
+    recordAudio: function (el) {
+      var id = el.dataset.id;
+      if (recState.on) {
+        stopAudio();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return toast("Micro non disponible : utilise le clavier");
+      }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        var types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+        var mime = "";
+        for (var i = 0; i < types.length; i++) {
+          try { if (MediaRecorder.isTypeSupported(types[i])) { mime = types[i]; break; } } catch (e) {}
+        }
+        var rec;
+        try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+        catch (e) { stream.getTracks().forEach(function (t) { t.stop(); }); return toast("Enregistrement audio impossible"); }
+        recState.on = true;
+        recState.stream = stream;
+        recState.rec = rec;
+        recState.chunks = [];
+        recState.started = Date.now();
+        var btn = PM.$("#micBtn");
+        if (btn) btn.classList.add("recording");
+        toast("Enregistrement… appuie sur le micro pour arrêter");
+        rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) recState.chunks.push(ev.data); };
+        rec.onstop = function () {
+          var type = rec.mimeType || mime || "audio/webm";
+          var ext = type.indexOf("mp4") > -1 ? ".m4a" : (type.indexOf("ogg") > -1 ? ".ogg" : ".weba");
+          var blob = new Blob(recState.chunks, { type: type });
+          var file = new File([blob], "vocal" + Date.now() + ext, { type: type });
+          var secs = Math.max(1, Math.round((Date.now() - recState.started) / 1000));
+          resetRec();
+          sendAudioTo(id, file, secs);
+        };
+        rec.start();
+      }).catch(function () {
+        resetRec();
+        toast("Autorise le micro pour enregistrer un vocal");
+      });
+    },
     sendMessage: function (el) {
       var id = el.dataset.id;
       var input = PM.$("#chatText");
@@ -1114,6 +1177,13 @@
       var inp = PM.$("#searchInput");
       if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     }
+  });
+
+  document.addEventListener("input", function (e) {
+    if (!e.target || e.target.id !== "chatText") return;
+    if (!PM.cloud || !PM.cloud.typing) return;
+    var params = (PM.db && PM.db.ui && PM.db.ui.params) || {};
+    if (params.id) PM.cloud.typing(params.id, "text");
   });
 
   document.addEventListener("change", function (e) {
