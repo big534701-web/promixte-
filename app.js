@@ -1,0 +1,1092 @@
+/* ProMixte — interactions : navigation, publications, commandes, messages, appels. */
+(function () {
+  "use strict";
+
+  var PM = window.PM;
+  var db = PM.db;
+  var ui = PM.ui;
+  var esc = PM.esc, fmt = PM.fmt, fc = PM.fc, ico = PM.ico, art = PM.art, avatar = PM.avatar;
+  var L = PM.L;
+  var person = PM.person;
+
+  /* ---------------- calques ---------------- */
+  function layers() { return PM.$("#layers"); }
+
+  function clearDom() {
+    var box = layers();
+    if (box) box.innerHTML = "";
+  }
+
+  function closeLayers() {
+    clearDom();
+    if (ui.story && ui.story.timer) clearInterval(ui.story.timer);
+    ui.story = null;
+    if (ui.call && ui.call.timer) clearInterval(ui.call.timer);
+    ui.call = null;
+  }
+
+  function openLayer(html, center) {
+    clearDom();
+    var el = document.createElement("div");
+    el.className = "layer" + (center ? " center" : "");
+    el.innerHTML = html;
+    layers().appendChild(el);
+    PM.applyLanguage(el);
+    return el;
+  }
+
+  function sheet(title, body, noHead) {
+    var el = openLayer('<div class="sheet"><div class="grab"></div>' +
+      (noHead ? "" : '<div class="sheet-head"><h3>' + esc(L(title)) + '</h3><button class="icon-btn" data-action="closeLayer">' + ico("x") + "</button></div>") +
+      body + "</div>");
+    return el;
+  }
+
+  function modal(title, text, actionsHtml) {
+    var el = openLayer('<div class="modal"><h3>' + esc(L(title)) + "</h3>" + (text ? "<p>" + esc(L(text)) + "</p>" : "") +
+      '<div class="actions">' + actionsHtml + "</div></div>", true);
+    return el;
+  }
+
+  function toast(msg) {
+    var wrap = PM.$("#toastWrap");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "toastWrap";
+      wrap.className = "toast-wrap";
+      document.body.appendChild(wrap);
+    }
+    var el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = L(msg);
+    wrap.appendChild(el);
+    setTimeout(function () { el.remove(); }, 2600);
+  }
+
+  function applyFont() {
+    document.documentElement.style.setProperty("--font-scale", db.settings.font || 1);
+  }
+  function refresh() { PM.render(); }
+
+  function addOrder(o) {
+    db.orders.unshift(Object.assign({
+      id: PM.uid("o"), t: PM.nowTime(), status: "En préparation"
+    }, o));
+    PM.save();
+  }
+
+  /* ---------------- tiroir de navigation ---------------- */
+  function openDrawer() {
+    var groups = [
+      { title: "", items: [["Appels", "phone", "calls"], ["Vidéos", "video", "reels"], ["Photos", "image", "photos"], ["Story", "clock", "story"], ["Notifications", "bell", "notifications"], ["Groupes", "users", "groups"], ["Recherche", "search", "search"], ["Live", "live", "live"]] },
+      { title: "Services", items: [["Défi", "trophy", "defis"], ["Nourriture", "food", "food"], ["Moto", "moto", "moto"], ["Localisation", "pin", "localisation"], ["Marché", "store", "market"], ["Vendre", "tag", "sell"], ["Commander", "cart", "orders"], ["Commandes", "bag", "orders"], ["Portefeuille", "wallet", "wallet"], ["Paiements", "tag", "payments"]] },
+      { title: "Compte", items: [["Administration", "shield", "admin"], ["Tableau", "chart", "dashboard"], ["Pages pro", "badge", "pro"], ["Publicité", "megaphone", "ads"], ["Patron", "wallet", "patron"], ["Paramètres", "gear", "settings"], ["Politique", "shield", "policy"], ["Aide", "help", "help"], ["À propos", "info", "about"]] }
+    ];
+    if (!(db.me && db.me.role === "admin")) {
+      groups.forEach(function (g) { g.items = g.items.filter(function (it) { return it[2] !== "admin"; }); });
+    }
+    var el = openLayer('<div class="drawer"><div class="drawer-head"><b>ProMixte</b>' +
+      '<button class="icon-btn" data-action="closeLayer">' + ico("x") + "</button></div>" +
+      groups.map(function (g) {
+        return (g.title ? '<div class="drawer-title">' + L(g.title) + "</div>" : "") +
+          '<div class="drawer-grid">' + g.items.map(function (it) {
+            return '<button class="drawer-item" data-action="drawerGo" data-route="' + it[2] + '"><span class="circle">' + ico(it[1]) + "</span><span>" + L(it[0]) + "</span></button>";
+          }).join("") + "</div>";
+      }).join("") +
+      '<div class="drawer-account">' +
+        '<button class="rowlink" data-action="editProfile">' + ico("userplus") + '<span class="lbl">' + L("Modifier mon profil") + "</span>" + ico("chevR") + "</button>" +
+        '<button class="rowlink" data-action="logout">' + ico("logout") + '<span class="lbl">' + L("Se déconnecter") + "</span>" + ico("chevR") + "</button>" +
+        (db.me && db.me.role === "admin" ? "" : '<button class="rowlink" data-action="deleteAccount" style="color:#d42a1e">' + ico("trash") + '<span class="lbl">' + L("Supprimer le compte") + "</span></button>") +
+      "</div></div>");
+    el.classList.add("left");
+    return el;
+  }
+
+  /* ---------------- story ---------------- */
+  function openStory(id) {
+    var idx = 0;
+    db.stories.forEach(function (s, i) { if (s.id === id) idx = i; });
+    ui.story = { idx: idx, timer: null };
+    drawStory();
+  }
+  function drawStory() {
+    if (!ui.story) return;
+    var list = db.stories;
+    var s = list[ui.story.idx];
+    if (!s) return closeLayers();
+    var p = person(s.by);
+    if (ui.story.timer) clearInterval(ui.story.timer);
+    var el = openLayer('<div class="story-view">' +
+      '<div class="progress">' + list.map(function (x, i) {
+        return "<i><b style=\"width:" + (i < ui.story.idx ? "100%" : i > ui.story.idx ? "0%" : "0%") + '"></b></i>';
+      }).join("") + "</div>" +
+      '<div class="sv-head"><span class="avatar-wrap">' + avatar(p, 38) + "</span><div><b>" + esc(p.name) + '</b><div class="time">' + L("il y a") + " 2 h</div></div>" +
+      '<span class="spacer"></span><button class="icon-btn" style="color:#fff" data-action="closeLayer">' + ico("x") + "</button></div>" +
+      '<div class="sv-art">' + (s.media
+        ? (s.media.type === "video"
+          ? '<video src="' + esc(s.media.url) + '" controls autoplay playsinline style="width:100%;height:100%;object-fit:contain;border-radius:18px"></video>'
+          : '<img src="' + esc(s.media.url) + '" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:18px;' + (s.media.filter && s.media.filter !== "none" ? PM.FILTERS[s.media.filter] + ";" : "") + (s.media.rotate ? "transform:rotate(" + s.media.rotate + "deg);" : "") + '">')
+        : art(s.art, s.seed, 400, 700)) + "</div>" +
+      '<div class="sv-cap">' + esc(s.caption) + "</div>" +
+      '<div class="nav-zone prev" data-action="storyPrev"></div>' +
+      '<div class="nav-zone next" data-action="storyNext"></div></div>');
+    var bar = el.querySelector(".progress i b");
+    if (bar) {
+      bar.style.transition = "width 5s linear";
+      setTimeout(function () { bar.style.width = "100%"; }, 30);
+    }
+    ui.story.timer = setTimeout(function () { storyNext(); }, 5200);
+  }
+  function storyNext() {
+    if (!ui.story) return;
+    if (ui.story.idx + 1 >= db.stories.length) return closeLayers();
+    ui.story.idx++;
+    drawStory();
+  }
+  function storyPrev() {
+    if (!ui.story) return;
+    if (ui.story.idx === 0) return drawStory();
+    ui.story.idx--;
+    drawStory();
+  }
+
+  /* ---------------- appels ---------------- */
+  function openCall(id, mode, incoming) {
+    var p = person(id);
+    ui.call = { id: id, mode: mode || "audio", incoming: !!incoming, seconds: 0, timer: null };
+    drawCall();
+  }
+  function drawCall() {
+    var c = ui.call;
+    if (!c) return;
+    var p = person(c.id);
+    if (c.timer) clearInterval(c.timer);
+    var controls = c.incoming
+      ? '<div class="controls"><button class="call-ctl end" data-action="declineCall">' + ico("phone") + "</button>" +
+        '<button class="call-ctl accept" data-action="acceptCall">' + ico("phone") + "</button></div>"
+      : '<div class="controls"><button class="call-ctl" data-action="callMute">' + ico("mute") + "</button>" +
+        '<button class="call-ctl end" data-action="endCall">' + ico("phone") + "</button>" +
+        '<button class="call-ctl" data-action="callSpeaker">' + ico("volume") + "</button></div>";
+    openLayer('<div class="call-screen">' +
+      '<div class="who"><div class="big-ava">' + avatar(p, 132) + "</div><b>" + esc(p.name) + "</b><span>" +
+      (c.incoming ? L("Appel entrant") + " · " + (c.mode === "video" ? L("vidéo") : L("audio")) : '<span id="callTimer">00:00</span> · ' + (c.mode === "video" ? L("vidéo") : L("audio"))) +
+      "</span></div>" + controls + "</div>");
+    if (!c.incoming) {
+      c.timer = setInterval(function () {
+        if (!ui.call) return;
+        ui.call.seconds++;
+        var el = PM.$("#callTimer");
+        if (el) el.textContent = String(Math.floor(ui.call.seconds / 60)).padStart(2, "0") + ":" + String(ui.call.seconds % 60).padStart(2, "0");
+      }, 1000);
+    }
+  }
+  function endCall(missed) {
+    if (!ui.call) return closeLayers();
+    db.calls.push({
+      id: PM.uid("ca"), by: ui.call.id, mode: ui.call.mode,
+      dir: missed ? "missed" : "out", t: PM.nowTime()
+    });
+    PM.save();
+    closeLayers();
+    if (ui.screen === "calls") refresh();
+    toast(missed ? "Appel manqué" : "Appel terminé");
+  }
+
+  /* ---------------- panier ---------------- */
+  function drawCart() {
+    var lines = db.cart;
+    var body = lines.length
+      ? '<div style="padding:0 16px">' + lines.map(function (l) {
+          return '<div class="order-item" style="margin:10px 0"><span class="thumb">' + art(l.art, l.seed, 100, 100) + "</span>" +
+            '<div class="body"><b>' + esc(l.name) + '</b><span>' + fc(l.price) + '</span><div class="row" style="margin-top:6px;gap:8px">' +
+            '<button class="chip" data-action="cartQty" data-id="' + l.id + '" data-delta="-1">−</button><b class="small">' + l.qty + "</b>" +
+            '<button class="chip" data-action="cartQty" data-id="' + l.id + '" data-delta="1">+</button></div></div>' +
+            '<button class="icon-btn" data-action="cartRemove" data-id="' + l.id + '">' + ico("trash") + "</button></div>";
+        }).join("") + "</div>" +
+        '<div class="pad"><div class="price-line"><span>' + L("Total") + "</span><b>" + fc(PM.cartTotal()) + "</b></div>" +
+        '<div class="chips" style="padding:10px 0">' +
+          '<button class="chip ' + (ui.payMethod === "cash" ? "active" : "") + '" data-action="payMethod" data-id="cash">' + L("Paiement à la livraison") + "</button>" +
+          '<button class="chip ' + (ui.payMethod === "wallet" ? "active" : "") + '" data-action="payMethod" data-id="wallet">' + L("Portefeuille") + " · " + fc(db.me.wallet || 0) + "</button>" +
+        "</div>" +
+        '<button class="btn primary block" style="margin-top:4px" data-action="checkout">' + L("Valider la commande") + "</button>" +
+        '<div class="note center">' + (ui.payMethod === "wallet" ? L("Le montant est débité du portefeuille et versé au vendeur.") : L("Tu paies à la livraison.")) + "</div></div>"
+      : '<div class="empty"><b>' + L("Panier vide") + "</b><p>" + L("Ajoute un article depuis le Marché.") + "</p></div>";
+    sheet("Panier", body);
+  }
+
+  function checkout() {
+    if (!db.cart.length) return;
+    var lines = db.cart.slice();
+    lines.forEach(function (l) {
+      addOrder({
+        kind: "product", title: l.name, detail: l.qty + " × " + l.seller,
+        amount: l.price * l.qty, seller: l.seller, art: l.art, seed: l.seed, status: "À livrer"
+      });
+    });
+    db.cart = [];
+    PM.save();
+    closeLayers();
+    ui.ordersTab = "orders";
+    PM.go("orders");
+    toast(lines.length > 1 ? "Commande envoyée" : "Commande envoyée au vendeur");
+  }
+
+  /* ---------------- composer / publier ---------------- */
+  function mediaStyle(m) {
+    if (!m) return "";
+    var parts = [];
+    if (m.filter && m.filter !== "none" && PM.FILTERS[m.filter]) parts.push("filter:" + PM.FILTERS[m.filter]);
+    if (m.rotate) parts.push("transform:rotate(" + m.rotate + "deg)");
+    return parts.length ? ' style="' + parts.join(";") + '"' : "";
+  }
+
+  function pickHtml() {
+    var pick = ui.pick;
+    if (!pick || !pick.url) return '<div class="media-empty">' + L("Aucune photo ou vidéo choisie") + "</div>";
+    var m = { filter: pick.filter, rotate: pick.rotate };
+    if (pick.type === "video") return '<video src="' + esc(pick.url) + '" controls playsinline' + mediaStyle(m) + "></video>";
+    return '<img src="' + esc(pick.url) + '" alt=""' + mediaStyle(m) + ">";
+  }
+
+  function filterChips() {
+    if (ui.pick && ui.pick.type === "video") return "";
+    return Object.keys(PM.FILTERS).map(function (key) {
+      var label = { none: "Original", clair: "Clair", chaud: "Chaud", froid: "Froid", nb: "N&B", vif: "Vif" }[key];
+      var active = ui.pick && ui.pick.filter === key;
+      return '<button class="chip ' + (active ? "active" : "") + '" data-action="filterMedia" data-id="' + key + '">' + L(label) + "</button>";
+    }).join("");
+  }
+
+  function refreshPick() {
+    var box = PM.$("#pickPreview");
+    if (box) box.innerHTML = pickHtml();
+    var chips = PM.$("#pickFilters");
+    if (chips) chips.innerHTML = filterChips();
+  }
+
+  function readImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("Lecture impossible")); };
+      reader.onload = function () {
+        var src = reader.result;
+        var img = new Image();
+        img.onerror = function () { resolve(src); };
+        img.onload = function () {
+          try {
+            var max = 1280;
+            var scale = Math.min(1, max / Math.max(img.width, img.height));
+            var canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            var ctx = canvas.getContext("2d");
+            if (!ctx) return resolve(src);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.85));
+          } catch (e) { resolve(src); }
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function handlePick(file) {
+    if (!file) return;
+    if (file.size > PM.MAX_UPLOAD) return toast("Fichier trop lourd (" + Math.round(PM.MAX_UPLOAD / (1024 * 1024)) + " Mo maximum)");
+    if ((file.type || "").indexOf("video") === 0) {
+      ui.pick = { url: URL.createObjectURL(file), type: "video", file: file, filter: "none", rotate: 0 };
+      return refreshPick();
+    }
+    readImage(file).then(function (url) {
+      ui.pick = { url: url, type: "image", file: file, filter: "none", rotate: 0 };
+      refreshPick();
+    }).catch(function () { toast("Image illisible"); });
+  }
+
+  function composeFields(type) {
+    var f = "";
+    if (type === "story") {
+      f = '<div class="field"><label>' + L("Texte de la story") + '</label><textarea id="pubText" placeholder="' + L("Ce que tu veux montrer…") + '"></textarea></div>';
+    } else if (type === "text") {
+      f = '<div class="field"><label>' + L("Ton message") + '</label><textarea id="pubText" placeholder="' + L("Quoi de neuf à Kin ?") + '"></textarea></div>';
+    } else if (type === "product") {
+      f = '<div class="field"><label>' + L("Nom") + '</label><input id="pubName" placeholder="' + L("Ex. Pagne wax 6 yards") + '"></div>' +
+        '<div class="field"><label>' + L("Prix (FC)") + '</label><input id="pubPrice" type="number" inputmode="numeric" placeholder="18000"></div>' +
+        '<div class="field"><label>' + L("Description") + '</label><textarea id="pubText" placeholder="' + L("Détails, livraison…") + '"></textarea></div>';
+    } else if (type === "dish") {
+      f = '<div class="field"><label>' + L("Nom du plat") + '</label><input id="pubName" placeholder="' + L("Ex. Liboke de poisson") + '"></div>' +
+        '<div class="field"><label>' + L("Prix (FC)") + '</label><input id="pubPrice" type="number" inputmode="numeric" placeholder="12000"></div>' +
+        '<div class="field"><label>' + L("Détails") + '</label><textarea id="pubText" placeholder="' + L("Ingrédients, délai, zone de livraison…") + '"></textarea></div>';
+    } else if (type === "group") {
+      f = '<div class="field"><label>' + L("Nom du groupe") + '</label><input id="pubName" placeholder="' + L("Ex. Cuisine de Kin") + '"></div>' +
+        '<div class="field"><label>' + L("Description") + '</label><textarea id="pubText"></textarea></div>';
+    } else if (type === "challenge") {
+      f = '<div class="field"><label>' + L("Nom du défi") + '</label><input id="pubName" placeholder="' + L("Ex. Meilleur liboke") + '"></div>' +
+        '<div class="field"><label>' + L("Lot (FC)") + '</label><input id="pubPrice" type="number" inputmode="numeric" placeholder="30000"></div>' +
+        '<div class="field"><label>' + L("Règles") + '</label><textarea id="pubText"></textarea></div>';
+    } else {
+      f = '<div class="field"><label>' + L("Titre du live") + '</label><input id="pubName" placeholder="' + L("Ex. Liboke en direct") + '"></div>' +
+        '<div class="field"><label>' + L("Description") + '</label><textarea id="pubText"></textarea></div>';
+    }
+    f += '<div class="field"><label>' + L("Photo ou vidéo") + (type === "story" ? "" : " (" + L("optionnel") + ")") + "</label>" +
+      '<div class="media-pick" id="pickPreview">' + pickHtml() + "</div>" +
+      '<div class="chips" id="pickFilters" style="padding:8px 0;flex-wrap:wrap">' + filterChips() + "</div>" +
+      '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+        '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Choisir") + "</button>" +
+        '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
+        '<button class="btn ghost sm" data-action="rotateMedia">' + ico("refresh") + " " + L("Pivoter") + "</button>" +
+        '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
+      "</div>" +
+      '<input id="pubFile" type="file" accept="image/*,video/*" hidden>' +
+      '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
+      '<div class="hint">' + L("Choisis dans la galerie ou prends une photo. Vidéo : 120 Mo maximum.") + "</div></div>";
+    return f;
+  }
+
+  function openCompose(type) {
+    ui.pick = null;
+    var labels = { story: "Story (24 h)", live: "Live", text: "Texte", product: "Produit", group: "Groupe", challenge: "Défi", dish: "Plat" };
+    sheet(labels[type] || "Publier",
+      '<div class="pad" style="padding-top:0">' + composeFields(type) +
+      '<button class="btn primary block" data-action="doPublish" data-id="' + type + '">' + L("Publier maintenant") + "</button></div>");
+  }
+
+  function doPublish(type) {
+    var text = (PM.$("#pubText") || {}).value || "";
+    var name = (PM.$("#pubName") || {}).value || "";
+    var price = parseInt((PM.$("#pubPrice") || {}).value, 10) || 0;
+    var seed = PM.hash(name + text + Date.now());
+    var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate } : null;
+    if ((type === "text" || type === "story") && !text.trim() && !media) return toast("Ajoute un texte ou une photo");
+    if (["product", "dish", "group", "challenge", "live"].indexOf(type) > -1 && !name.trim()) return toast("Ajoute un nom");
+
+    if (type === "story") {
+      db.stories.unshift({ id: PM.uid("s"), by: "me", caption: text, art: "dance", seed: seed, media: media });
+      closeLayers(); PM.go("home"); toast("Story publiée");
+    } else if (type === "text") {
+      db.posts.unshift({ id: PM.uid("p"), by: "me", kind: "photo", text: text, likes: 0, comments: 0, shares: 0, art: "city", seed: seed, when: "À l'instant", media: media });
+      closeLayers(); PM.go("home"); toast("Publication ajoutée");
+    } else if (type === "product") {
+      var prod = { id: PM.uid("pr"), name: name, price: price, seller: db.me.name, commune: db.me.city, art: "market", seed: seed, cat: "Autre", media: media };
+      db.products.unshift(prod);
+      db.posts.unshift({ id: PM.uid("p"), by: "me", kind: "product", title: name, text: text || name, price: price, likes: 0, comments: 0, shares: 0, art: "market", seed: seed, when: "À l'instant", media: media });
+      closeLayers(); PM.go("market"); toast("Produit en vente");
+    } else if (type === "dish") {
+      db.dishes.unshift({ id: PM.uid("d"), name: name, price: price, seller: db.me.name, commune: db.me.city, prep: "30 min", art: "food", seed: seed, media: media });
+      db.posts.unshift({ id: PM.uid("p"), by: "me", kind: "dish", title: name, text: text || name, price: price, likes: 0, comments: 0, shares: 0, art: "food", seed: seed, when: "À l'instant", media: media });
+      closeLayers(); PM.go("food"); toast("Plat publié");
+    } else if (type === "group") {
+      db.groups.unshift({ id: PM.uid("g"), name: name, members: 1, art: "dance", seed: seed, joined: true });
+      closeLayers(); PM.go("groups"); toast("Groupe créé");
+    } else if (type === "challenge") {
+      db.challenges.unshift({ id: PM.uid("c"), name: name, prize: fc(price), ends: "7 jours", joined: 1, art: "trophy", seed: seed });
+      closeLayers(); PM.go("defis"); toast("Défi créé");
+    } else if (type === "live") {
+      db.lives.unshift({ id: PM.uid("l"), by: "me", title: name, viewers: 1, art: "dance", seed: seed });
+      closeLayers(); PM.go("live"); toast("Live lancé");
+    }
+    ui.pick = null;
+    PM.save();
+  }
+
+  /* ---------------- fiches ---------------- */
+  function openPerson(id) {
+    var p = person(id);
+    var following = PM.isFollowing(id);
+    var body = '<div class="pad center" style="padding-top:0">' +
+      '<div style="width:84px;height:84px;margin:0 auto 8px">' + avatar(p, 84) + "</div>" +
+      "<b style=\"font-size:1.05rem\">" + esc(p.name) + "</b>" +
+      '<div class="small muted">@' + esc(p.handle) + (p.commune ? " · " + esc(p.commune) : "") + "</div>" +
+      '<div class="small" style="margin:10px 0 14px">' + (p.online ? L("En ligne") : L("Hors ligne")) + "</div>" +
+      '<div class="row" style="gap:8px">' +
+        '<button class="btn primary" style="flex:1" data-action="openChat" data-id="' + id + '">' + ico("chat") + " " + L("Message") + "</button>" +
+        '<button class="icon-btn solid" data-action="startCall" data-id="' + id + '" data-mode="audio">' + ico("phone") + "</button>" +
+        '<button class="icon-btn solid" data-action="startCall" data-id="' + id + '" data-mode="video">' + ico("video") + "</button>" +
+      "</div>" +
+      '<button class="btn ghost block" style="margin-top:8px" data-action="follow" data-id="' + id + '">' + (following ? L("Ne plus suivre") : L("Suivre")) + "</button>" +
+      "</div>";
+    sheet(p.name, body);
+  }
+
+  function openProduct(id) {
+    var p = null;
+    db.products.forEach(function (x) { if (x.id === id) p = x; });
+    if (!p) return;
+    var body = '<div style="padding:0 16px">' +
+      '<div class="art-fill" style="border-radius:18px;overflow:hidden;height:220px">' + (p.media ? '<img src="' + esc(p.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art(p.art, p.seed, 400, 400)) + "</div>" +
+      '<h3 style="margin:12px 0 2px">' + esc(p.name) + "</h3>" +
+      '<div class="bold" style="color:var(--blue);font-size:1.1rem">' + fc(p.price) + "</div>" +
+      '<div class="small muted">' + esc(p.seller) + " · " + esc(p.commune) + " · " + esc(p.cat) + "</div>" +
+      '<div class="row" style="gap:8px;margin-top:14px">' +
+        '<button class="btn ghost" style="flex:1" data-action="addToCart" data-id="' + p.id + '">' + L("Ajouter au panier") + "</button>" +
+        '<button class="btn primary" style="flex:1" data-action="buyProduct" data-id="' + p.id + '">' + L("Commander") + "</button>" +
+      "</div></div>";
+    sheet("Produit", body);
+  }
+
+  function openComments(id) {
+    var p = PM.postById(id);
+    if (!p) return;
+    var list = p.commentsList || [];
+    var body = '<div style="padding:0 16px 8px;max-height:46vh;overflow:auto">' +
+      (list.length ? list.map(function (c) {
+        return '<div class="row" style="align-items:flex-start;padding:8px 0"><span style="flex:0 0 34px">' + avatar(person(c.by), 34) + "</span>" +
+          '<div><b class="small">' + esc(person(c.by).name) + '</b><div class="small">' + esc(c.text) + '</div><div class="tiny muted">' + esc(c.t) + "</div></div></div>";
+      }).join("") : '<div class="note" style="padding:10px 0">' + L("Sois le premier à commenter.") + "</div>") + "</div>" +
+      '<div class="chat-input" style="position:static;transform:none;max-width:none;border-top:1px solid var(--line)">' +
+      '<input id="newComment" placeholder="' + L("Ajouter un commentaire") + '" autocomplete="off">' +
+      '<button data-action="addComment" data-id="' + id + '">' + ico("send") + "</button></div>";
+    sheet("Commentaires (" + p.comments + ")", body);
+  }
+
+  function openPostMenu(id) {
+    var p = PM.postById(id);
+    if (!p) return;
+    var following = PM.isFollowing(p.by);
+    var body = '<div style="padding:0 8px 10px">' +
+      '<button class="rowlink" data-action="follow" data-id="' + p.by + '">' + ico("userplus") + '<span class="lbl">' + (following ? L("Ne plus suivre") : L("Suivre")) + " " + esc(person(p.by).name) + "</span></button>" +
+      '<button class="rowlink" data-action="save" data-id="' + p.id + '">' + ico("bookmark") + '<span class="lbl">' + (PM.isSaved(p.id) ? L("Retirer des enregistrements") : L("Enregistrer")) + "</span></button>" +
+      '<button class="rowlink" data-action="copyLink" data-id="' + p.id + '">' + ico("share") + '<span class="lbl">' + L("Copier le lien") + "</span></button>" +
+      '<button class="rowlink" data-action="reportPost" data-id="' + p.id + '">' + ico("flag") + '<span class="lbl">' + L("Signaler") + "</span></button>" +
+      "</div>";
+    sheet("Publication", body);
+  }
+
+  function openEditProfile() {
+    ui.pick = null;
+    var me = db.me;
+    var body = '<div class="pad" style="padding-top:0">' +
+      '<div class="field"><label>' + L("Prénom") + '</label><input id="meFirst" value="' + esc(me.firstName || "") + '"></div>' +
+      '<div class="field"><label>' + L("Nom") + '</label><input id="meLast" value="' + esc(me.lastName || "") + '"></div>' +
+      '<div class="field"><label>' + L("Nom d\'utilisateur") + '</label><input id="meHandle" value="' + esc(me.handle) + '"></div>' +
+      '<div class="field"><label>' + L("Bio") + '</label><textarea id="meBio">' + esc(me.bio) + "</textarea></div>" +
+      '<div class="field"><label>' + L("Téléphone") + '</label><input id="mePhone" value="' + esc(me.phone) + '"></div>' +
+      '<div class="field"><label>' + L("E-mail") + '</label><input id="meEmail" type="email" value="' + esc(me.email || "") + '"></div>' +
+      '<div class="field"><label>' + L("Ville") + '</label><input id="meCity" value="' + esc(me.city) + '"></div>' +
+      '<div class="field"><label>' + L("Commune") + '</label><input id="meCommune" value="' + esc(me.commune || "") + '"></div>' +
+      '<div class="field"><label>' + L("Adresse") + '</label><input id="meAddress" value="' + esc(me.address || "") + '"></div>' +
+      '<div class="field"><label>' + L("Naissance") + '</label><input id="meBirth" value="' + esc(me.birth) + '"></div>' +
+      '<div class="field"><label>' + L("Photo de profil") + '</label>' +
+        '<div class="media-pick" id="pickPreview" style="min-height:96px">' + pickHtml() + "</div>" +
+        '<div class="row" style="gap:6px;margin-top:8px">' +
+          '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Choisir") + "</button>" +
+          '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
+          '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
+        "</div>" +
+        '<input id="pubFile" type="file" accept="image/*" hidden>' +
+        '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden></div>' +
+      '<button class="btn primary block" data-action="saveProfile">' + L("Enregistrer") + "</button></div>";
+    sheet("Modifier mon profil", body);
+  }
+
+  function openPaymentSheet(id) {
+    var o = null;
+    db.orders.forEach(function (x) { if (x.id === id) o = x; });
+    if (!o) return;
+    var card = PM.payments && PM.payments.card;
+    var cardEnabled = !!(card && card.enabled);
+    var usd = card && card.rate ? (o.amount / card.rate).toFixed(2) : null;
+    var walletOk = (db.me.wallet || 0) >= o.amount;
+    var body = '<div class="pad" style="padding-top:0">' +
+      '<div class="price-line"><span>' + esc(o.title) + "</span><b>" + fc(o.amount) + "</b></div>" +
+      (usd ? '<div class="tiny muted" style="margin-top:4px">≈ $' + usd + " USD</div>" : "") +
+      (cardEnabled ? '<button class="btn primary block" style="margin-top:16px" data-action="payCard" data-id="' + o.id + '">' + ico("wallet") + " " + L(card.demo ? "Payer par carte (test)" : "Payer par carte") + " · $" + usd + "</button>" : "") +
+      '<button class="btn ghost block" style="margin-top:8px" data-action="go" data-route="payments">' + ico("phone") + " " + L("Mobile Money") + " · " + L("contrat en attente") + "</button>" +
+      (walletOk ? '<button class="btn ghost block" style="margin-top:8px" data-action="payWallet" data-id="' + o.id + '">' + L("Portefeuille") + " · " + fc(db.me.wallet || 0) + "</button>" : "") +
+      '<div class="note center" style="margin-top:12px">' + (card && card.demo ? L("Mode test : aucun débit réel, aucune carte demandée.") : L("Paiement sécurisé via Stripe. Aucun numéro de carte n'est stocké dans l'application.")) + "</div>" +
+      (!cardEnabled ? '<div class="note center">' + L("Carte bancaire non configurée sur le serveur (clé Stripe + taux USD).") + "</div>" : "") +
+      "</div>";
+    sheet("Paiement", body);
+  }
+
+  function openNewMessage() {
+    var body = '<div style="padding:0 8px 10px">' + db.people.map(function (p) {
+      return '<button class="rowlink" data-action="openChat" data-id="' + p.id + '">' + avatar(p, 38) + '<span class="lbl">' + esc(p.name) + "</span>" + ico("chevR") + "</button>";
+    }).join("") + "</div>";
+    sheet("Nouveau message", body);
+  }
+
+  /* ---------------- visite guidée ---------------- */
+  var TOUR = [
+    { t: "Bienvenue sur ProMixte", d: "Le fil, les vidéos, le marché, la cuisine et les motos de Kin — dans une seule application qui fonctionne vraiment." },
+    { t: "Publie en un geste", d: "Le bouton bleu au centre publie une story, un plat, un produit, un défi ou un live. Tout apparaît immédiatement dans le fil." },
+    { t: "Commande et vends", d: "Ajoute au panier depuis le Marché, ou commande un plat. La commande s'enregistre dans Commandes et ventes, avec le montant." },
+    { t: "Parle et appelle", d: "Ouvre Messages pour écrire, ou Appels pour lancer un appel audio/vidéo (démo locale) et simuler un appel entrant." },
+    { t: "Ton espace patron", d: "Passe en compte pro : tu débloques le tableau de bord, les publicités et l'Espace patron avec les revenus." }
+  ];
+  function openTour(i) {
+    i = i || 0;
+    ui.tourIndex = i;
+    var step = TOUR[i];
+    openLayer('<div class="tour-card">' +
+      '<div class="tour-dots">' + TOUR.map(function (x, j) { return "<i class=\"" + (j === i ? "on" : "") + '"></i>'; }).join("") + "</div>" +
+      "<h3>" + esc(step.t) + "</h3><p>" + esc(step.d) + "</p>" +
+      '<div class="row"><button class="btn ghost" data-action="tourClose">' + L("Passer") + "</button><span class=\"spacer\"></span>" +
+      '<button class="btn primary" data-action="tourNext" data-id="' + i + '">' + (i === TOUR.length - 1 ? L("Terminer") : L("Suivant")) + "</button></div></div>", true);
+  }
+
+  /* ---------------- connexion locale ---------------- */
+  function openLogin() {
+    openLayer('<div class="tour-card" style="max-width:400px">' +
+      '<div class="center" style="margin-bottom:10px"><div class="art-fill" style="width:64px;height:64px;margin:0 auto;border-radius:20px;overflow:hidden">' + art("dance", 1, 100, 100) + "</div></div>" +
+      '<h3 class="center">ProMixte</h3><p class="center">' + L("Compte local : cette version fonctionne sans serveur, tes données restent sur ce téléphone.") + "</p>" +
+      '<div class="field"><label>' + L("Numéro de téléphone") + '</label><input id="loginPhone" inputmode="tel" placeholder="081 000 00 00"></div>' +
+      '<button class="btn primary block" data-action="login">' + L("Se reconnecter") + "</button>" +
+      '<div class="note center" style="margin-top:10px">' + L("Numéro du compte de démonstration : ") + esc(db.me.phone) + "</div></div>", true);
+  }
+
+  /* ---------------- actions ---------------- */
+  function syncLike(id) {
+    var p = PM.postById(id);
+    if (!p) return;
+    PM.$$('[data-action="like"][data-id="' + id + '"]').forEach(function (btn) {
+      btn.classList.toggle("liked", PM.isLiked(id));
+      var sp = btn.querySelector("span");
+      if (sp) sp.textContent = fmt(PM.likeCount(p));
+    });
+  }
+  function syncSave(id) {
+    PM.$$('[data-action="save"][data-id="' + id + '"]').forEach(function (btn) {
+      btn.classList.toggle("saved", PM.isSaved(id));
+    });
+  }
+
+  var ACTIONS = {
+    tab: function (el) { PM.go(el.dataset.id); },
+    go: function (el) { PM.go(el.dataset.route, el.dataset.id ? { id: el.dataset.id } : {}); },
+    back: function () { closeLayers(); PM.back(); },
+    closeLayer: function () { closeLayers(); },
+    menu: function () { openDrawer(); },
+    drawerGo: function (el, e) {
+      var r = el.dataset.route;
+      closeLayers();
+      if (r === "photos" || r === "story") { ui.profileTab = r; PM.go("profile"); }
+      else PM.go(r);
+    },
+
+    like: function (el) {
+      var id = el.dataset.id;
+      var i = db.likes.indexOf(id);
+      if (i > -1) db.likes.splice(i, 1); else db.likes.push(id);
+      PM.save();
+      syncLike(id);
+      if (ui.screen === "active") refresh();
+    },
+    save: function (el) {
+      var id = el.dataset.id;
+      var i = db.saves.indexOf(id);
+      if (i > -1) db.saves.splice(i, 1); else db.saves.push(id);
+      PM.save(); syncSave(id); refresh(); toast(i > -1 ? "Retiré des enregistrements" : "Enregistré");
+    },
+    share: function (el) {
+      var p = PM.postById(el.dataset.id);
+      if (!p) return;
+      p.shares = (p.shares || 0) + 1;
+      PM.save();
+      PM.$$('[data-action="share"][data-id="' + p.id + '"] span').forEach(function (s) { s.textContent = p.shares; });
+      var link = location.origin + location.pathname + "#" + p.id;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(function () { toast("Lien copié"); }, function () { toast("Partage enregistré"); });
+      } else { toast("Partage enregistré"); }
+    },
+    comments: function (el) { openComments(el.dataset.id); },
+    addComment: function (el) {
+      var p = PM.postById(el.dataset.id);
+      var input = PM.$("#newComment");
+      if (!p || !input) return;
+      var text = input.value.trim();
+      if (!text) return toast("Écris un commentaire");
+      p.commentsList = p.commentsList || [];
+      p.commentsList.push({ by: "me", text: text, t: PM.nowTime() });
+      p.comments++;
+      PM.save();
+      openComments(p.id);
+      toast("Commentaire publié");
+    },
+    copyLink: function (el) {
+      var link = location.origin + location.pathname + "#" + el.dataset.id;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(function () { toast("Lien copié"); }, function () { toast("Copie impossible sur ce navigateur"); });
+      } else { toast("Copie impossible sur ce navigateur"); }
+    },
+    reportPost: function () { closeLayers(); toast("Signalement envoyé"); },
+    postMenu: function (el) { openPostMenu(el.dataset.id); },
+
+    story: function (el) { openStory(el.dataset.id); },
+    storyNext: function () { storyNext(); },
+    storyPrev: function () { storyPrev(); },
+
+    personSheet: function (el) { openPerson(el.dataset.id); },
+    follow: function (el) {
+      var id = el.dataset.id;
+      var i = db.follows.indexOf(id);
+      if (i > -1) db.follows.splice(i, 1); else db.follows.push(id);
+      PM.save();
+      closeLayers();
+      refresh();
+      toast(i > -1 ? "Tu ne suis plus ce compte" : "Tu suis ce compte");
+    },
+    openChat: function (el) {
+      var id = el.dataset.id;
+      if (db.threads[id]) db.threads[id].unread = 0;
+      else db.threads[id] = { unread: 0, messages: [] };
+      PM.save(); closeLayers(); PM.go("chat", { id: id });
+    },
+    sendMessage: function (el) {
+      var id = el.dataset.id;
+      var input = PM.$("#chatText");
+      if (!input) return;
+      var text = input.value.trim();
+      if (!text) return;
+      if (!db.threads[id]) db.threads[id] = { unread: 0, messages: [] };
+      db.threads[id].messages.push({ by: "me", text: text, t: PM.nowTime() });
+      PM.save();
+      refresh();
+      var box = PM.$("#chatBody");
+      if (box) window.scrollTo(0, document.body.scrollHeight);
+    },
+    newMessage: function () { openNewMessage(); },
+
+    mute: function () { ui.muted = !ui.muted; refresh(); },
+
+    reelTab: function (el) { ui.reelTab = el.dataset.id; refresh(); },
+    profileTab: function (el) { ui.profileTab = el.dataset.id; refresh(); },
+    ordersTab: function (el) { ui.ordersTab = el.dataset.id; refresh(); },
+    patronTab: function (el) { ui.patronTab = el.dataset.id; refresh(); },
+    patronSeg: function (el) { ui.patronSeg = el.dataset.id; refresh(); },
+    marketCat: function (el) { ui.marketCat = el.dataset.id; refresh(); },
+    payMethod: function (el) { ui.payMethod = el.dataset.id; drawCart(); },
+    topupPreset: function (el) { var f = PM.$("#topupAmount"); if (f) f.value = el.dataset.id; },
+    topup: function () {
+      var input = PM.$("#topupAmount");
+      var amount = parseInt(input ? input.value : 0, 10) || 0;
+      if (!(PM.cloud && PM.cloud.on)) return toast("Rechargement disponible avec la version serveur");
+      if (amount < 500) return toast("Montant minimum : 500 FC");
+      PM.cloud.topup(amount).then(function () { toast("Portefeuille rechargé (démo)"); }).catch(function (e) { toast(e.message); });
+    },
+    payMenu: function (el) { openPaymentSheet(el.dataset.id); },
+    payWallet: function (el) {
+      if (!(PM.cloud && PM.cloud.on)) return toast("Paiement disponible avec la version serveur");
+      PM.cloud.payOrder(el.dataset.id, "wallet")
+        .then(function () { toast("Commande payée"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    payCard: function (el) {
+      if (!(PM.cloud && PM.cloud.on)) return toast("Paiement carte disponible avec la version serveur");
+      PM.cloud.cardCheckout(el.dataset.id).then(function (data) {
+        if (data && data.url) window.location.href = data.url;
+        else toast("Lien de paiement indisponible");
+      }).catch(function (e) { toast(e.message); });
+    },
+    enableNotifications: function () {
+      if (!("Notification" in window)) return toast("Notifications non supportées par ce navigateur");
+      Notification.requestPermission().then(function (p) {
+        toast(p === "granted" ? "Alertes activées" : "Alertes refusées");
+      });
+    },
+    callMode: function (el) { ui.callMode = el.dataset.id; refresh(); },
+
+    publishType: function (el) { openCompose(el.dataset.id); },
+    pickMedia: function (el) {
+      var input = PM.$(el.dataset.id === "camera" ? "#pubCamera" : "#pubFile");
+      if (input) input.click();
+    },
+    clearMedia: function () {
+      ui.pick = null;
+      var f = PM.$("#pubFile"), c = PM.$("#pubCamera");
+      if (f) f.value = ""; if (c) c.value = "";
+      refreshPick();
+    },
+    rotateMedia: function () {
+      if (!ui.pick || !ui.pick.url) return toast("Choisis d'abord une photo");
+      ui.pick.rotate = (ui.pick.rotate + 90) % 360;
+      refreshPick();
+    },
+    filterMedia: function (el) {
+      if (!ui.pick || ui.pick.type === "video") return;
+      ui.pick.filter = el.dataset.id;
+      refreshPick();
+    },
+    doPublish: function (el) { doPublish(el.dataset.id); },
+
+    startCall: function (el) { closeLayers(); openCall(el.dataset.id, el.dataset.mode || ui.callMode); },
+    incoming: function () { openCall("grace", "video", true); },
+    acceptCall: function () { if (!ui.call) return; ui.call.incoming = false; drawCall(); toast("Appel accepté"); },
+    declineCall: function () { endCall(true); },
+    endCall: function () { endCall(false); },
+    callMute: function (el) { el.classList.toggle("on"); },
+    callSpeaker: function (el) { el.classList.toggle("on"); },
+
+    addToCart: function (el) {
+      var id = el.dataset.id;
+      var found = null;
+      db.products.forEach(function (p) { if (p.id === id) found = p; });
+      if (!found) return;
+      var line = null;
+      db.cart.forEach(function (l) { if (l.id === id) line = l; });
+      if (line) line.qty++;
+      else db.cart.push({ id: found.id, name: found.name, price: found.price, qty: 1, seller: found.seller, art: found.art, seed: found.seed });
+      PM.save(); refresh(); toast("Ajouté au panier");
+    },
+    openCart: function () { drawCart(); },
+    cartQty: function (el) {
+      var id = el.dataset.id, delta = parseInt(el.dataset.delta, 10);
+      db.cart.forEach(function (l) { if (l.id === id) l.qty = Math.max(1, l.qty + delta); });
+      PM.save(); drawCart(); refresh();
+    },
+    cartRemove: function (el) {
+      db.cart = db.cart.filter(function (l) { return l.id !== el.dataset.id; });
+      PM.save(); drawCart(); refresh();
+    },
+    checkout: function () { checkout(); },
+    productSheet: function (el) { openProduct(el.dataset.id); },
+    buyProduct: function (el) {
+      var id = el.dataset.id;
+      var p = null;
+      db.products.forEach(function (x) { if (x.id === id) p = x; });
+      if (!p) return;
+      addOrder({ kind: "product", title: p.name, detail: p.seller + " · " + p.commune, amount: p.price, seller: p.seller, art: p.art, seed: p.seed, status: "À livrer" });
+      closeLayers(); ui.ordersTab = "orders"; PM.go("orders"); toast("Commande envoyée");
+    },
+    orderNow: function (el) {
+      var p = PM.postById(el.dataset.id);
+      if (!p) return;
+      addOrder({
+        kind: p.kind === "dish" ? "dish" : "product", title: p.title || p.text.slice(0, 30),
+        detail: person(p.by).name, amount: p.price, seller: p.by,
+        art: p.art, seed: p.seed, status: p.kind === "dish" ? "En préparation" : "À livrer"
+      });
+      ui.ordersTab = "orders"; PM.go("orders"); toast("Commande envoyée");
+    },
+    orderDish: function (el) {
+      var d = null;
+      db.dishes.forEach(function (x) { if (x.id === el.dataset.id) d = x; });
+      if (!d) return;
+      addOrder({ kind: "dish", title: d.name, detail: d.seller + " · " + d.commune, amount: d.price, seller: d.seller, art: d.art, seed: d.seed, status: "En préparation" });
+      ui.ordersTab = "orders"; PM.go("orders"); toast("Commande envoyée");
+    },
+
+    joinChallenge: function (el) {
+      var id = el.dataset.id;
+      var i = db.joined.indexOf(id);
+      if (i > -1) db.joined.splice(i, 1); else db.joined.push(id);
+      PM.save(); refresh(); toast(i > -1 ? "Défi quitté" : "Tu participes au défi");
+    },
+    joinGroup: function (el) {
+      var id = el.dataset.id;
+      db.groups.forEach(function (g) { if (g.id === id) g.joined = !g.joined; });
+      PM.save(); refresh();
+    },
+    joinLive: function (el) {
+      var t = el.dataset.id;
+      toast("Tu as rejoint le live");
+      closeLayers();
+      openLayer('<div class="story-view"><div class="sv-head"><b>' + L("En direct") + '</b><span class="spacer"></span><button class="icon-btn" style="color:#fff" data-action="closeLayer">' + ico("x") + "</button></div>" +
+        '<div class="sv-art">' + art("dance", 2, 400, 700) + "</div>" +
+        '<div class="sv-cap">' + L("Live de démonstration — la diffusion vidéo réelle nécessite un serveur.") + "</div></div>");
+    },
+
+    chooseRide: function (el) {
+      var r = null;
+      db.rides.forEach(function (x) { if (x.id === el.dataset.id) r = x; });
+      if (!r) return;
+      addOrder({ kind: "ride", title: r.from + " → " + r.to, detail: r.min + " min · prix à confirmer", amount: r.price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
+      ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
+    },
+    requestRide: function () {
+      var from = ((PM.$("#rideFrom") || {}).value || "").trim();
+      var to = ((PM.$("#rideTo") || {}).value || "").trim();
+      if (!from || !to) return toast("Indique le départ et l'arrivée");
+      var price = 5000;
+      db.rides.forEach(function (r) {
+        if (r.from.toLowerCase() === from.toLowerCase() && r.to.toLowerCase() === to.toLowerCase()) price = r.price;
+      });
+      addOrder({ kind: "ride", title: from + " → " + to, detail: "Prix à confirmer avec le chauffeur", amount: price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
+      ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
+    },
+
+    editProfile: function () { closeLayers(); openEditProfile(); },
+    saveProfile: function () {
+      var first = (PM.$("#meFirst") || {}).value || "";
+      var last = (PM.$("#meLast") || {}).value || "";
+      var handle = (PM.$("#meHandle") || {}).value || "";
+      if (!first.trim() || !last.trim() || !handle.trim()) return toast("Prénom, nom et identifiant obligatoires");
+      db.me.firstName = first.trim();
+      db.me.lastName = last.trim();
+      db.me.name = (first.trim() + " " + last.trim()).trim();
+      db.me.handle = handle.replace(/^@/, "").trim();
+      db.me.bio = (PM.$("#meBio") || {}).value || "";
+      db.me.phone = (PM.$("#mePhone") || {}).value || "";
+      db.me.email = (PM.$("#meEmail") || {}).value || "";
+      db.me.city = (PM.$("#meCity") || {}).value || "";
+      db.me.commune = (PM.$("#meCommune") || {}).value || "";
+      db.me.address = (PM.$("#meAddress") || {}).value || "";
+      db.me.birth = (PM.$("#meBirth") || {}).value || "";
+      if (ui.pick && ui.pick.url && ui.pick.type === "image") db.me.photo = ui.pick.url;
+      PM.save(); closeLayers(); refresh(); toast("Profil mis à jour");
+    },
+    changePassword: function () {
+      sheet("Changer le mot de passe",
+        '<div class="pad" style="padding-top:0">' +
+          '<div class="field"><label>' + L("Mot de passe actuel") + '</label><input id="oldPass" type="password" autocomplete="current-password"></div>' +
+          '<div class="field"><label>' + L("Nouveau mot de passe (8 caractères minimum)") + '</label><input id="newPass" type="password" autocomplete="new-password"></div>' +
+          '<button class="btn primary block" data-action="savePassword">' + L("Enregistrer") + "</button>" +
+        "</div>");
+    },
+    savePassword: function () {
+      var current = (PM.$("#oldPass") || {}).value || "";
+      var next = (PM.$("#newPass") || {}).value || "";
+      if (next.length < 8) return toast("8 caractères minimum");
+      if (!(PM.cloud && PM.cloud.on)) return toast("Disponible avec la version serveur");
+      fetch("/api/password", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + PM.cloud.token },
+        body: JSON.stringify({ current: current, password: next })
+      }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "Erreur"); return d; }); })
+        .then(function () { closeLayers(); toast("Mot de passe mis à jour"); })
+        .catch(function (err) { toast(err.message); });
+    },
+    font: function (el) {
+      db.settings.font = parseFloat(el.dataset.id);
+      PM.save(); applyFont(); refresh();
+    },
+    lang: function (el) {
+      db.settings.lang = el.dataset.id;
+      PM.save(); refresh();
+      toast(el.dataset.id === "fr" ? "Langue : français" : "Langue mise à jour");
+    },
+    toggleNotif: function (el) {
+      var key = el.dataset.id;
+      db.settings.notif[key] = !db.settings.notif[key];
+      PM.save(); refresh();
+    },
+    logout: function () {
+      closeLayers();
+      modal("Se déconnecter", "Tu pourras te reconnecter avec ton numéro sur cet appareil. Les données publiées restent enregistrées.",
+        '<button class="btn ghost" data-action="closeLayer">' + L("Annuler") + "</button>" +
+        '<button class="btn danger" data-action="confirmLogout">' + L("Se déconnecter") + "</button>");
+    },
+    confirmLogout: function () { closeLayers(); openLogin(); },
+    login: function () {
+      var val = ((PM.$("#loginPhone") || {}).value || "").replace(/\D/g, "");
+      var ref = String(db.me.phone).replace(/\D/g, "");
+      if (!val) return toast("Entre ton numéro");
+      if (val !== ref) return toast("Numéro inconnu sur cet appareil");
+      closeLayers(); PM.go("home"); toast("Bon retour sur ProMixte");
+    },
+    deleteAccount: function () {
+      modal("Supprimer le compte", "Toutes les publications, commandes et messages enregistrés sur cet appareil seront effacés. Cette action est définitive.",
+        '<button class="btn ghost" data-action="closeLayer">' + L("Annuler") + "</button>" +
+        '<button class="btn danger" data-action="confirmDelete">' + L("Supprimer") + "</button>");
+    },
+    confirmDelete: function () {
+      try { window.localStorage.removeItem("promixte.v1"); } catch (e) {}
+      window.location.reload();
+    },
+    addAccount: function () {
+      modal("Ajouter un autre compte", "Le multi-comptes nécessite un serveur. Sur cette version locale, un seul compte est enregistré par téléphone.",
+        '<button class="btn primary" data-action="closeLayer">' + L("Compris") + "</button>");
+    },
+    restore: function () {
+      if (!PM.cloud) return;
+      var input = document.createElement("input");
+      input.type = "file";
+      input.accept = "application/json,.json";
+      input.onchange = function () {
+        var f = input.files && input.files[0];
+        if (!f) return;
+        toast("Restauration…");
+        PM.cloud.restore(f).then(function (r) {
+          toast("Sauvegarde restaurée : " + r.users + " comptes, " + r.posts + " publications");
+          setTimeout(function () { location.reload(); }, 1200);
+        }).catch(function (err) { toast(err.message); });
+      };
+      input.click();
+    },
+    backup: function () {
+      if (!PM.cloud) return;
+      PM.cloud.backup().catch(function (err) { toast(err.message); });
+    },
+    adminPassword: function (el) {
+      var id = el.dataset.id;
+      if (!PM.cloud) return;
+      var name = el.dataset.name || "cet utilisateur";
+      var next = window.prompt("Nouveau mot de passe pour " + name + " :\n(la personne pourra se connecter avec ce mot de passe)");
+      if (next === null) return;
+      next = String(next).trim();
+      if (!next) return toast("Mot de passe vide : rien n'a été changé");
+      PM.cloud.setUserPassword(id, next)
+        .then(function () { toast("Mot de passe changé. " + name + " peut se connecter."); })
+        .catch(function (err) { toast(err.message); });
+    },
+    adminStatus: function (el) {
+      var id = el.dataset.id;
+      var list = (PM.cloud && PM.cloud.adminUsers) || [];
+      var u = list.filter(function (x) { return x.id === id; })[0];
+      if (!u || !PM.cloud) return;
+      PM.cloud.setUserStatus(id, u.status === "suspended" ? "active" : "suspended").catch(function (err) { toast(err.message); });
+    },
+    adminDelete: function (el) {
+      var id = el.dataset.id;
+      modal("Supprimer ce compte", "Ses publications, produits et messages seront supprimés. Cette action est définitive.",
+        '<button class="btn ghost" data-action="closeLayer">' + L("Annuler") + "</button>" +
+        '<button class="btn danger" data-action="adminDeleteConfirm" data-id="' + id + '">' + L("Supprimer") + "</button>");
+    },
+    adminDeleteConfirm: function (el) {
+      if (!PM.cloud) return;
+      PM.cloud.deleteUser(el.dataset.id).then(function () {
+        if (PM.closeLayers) PM.closeLayers();
+      }).catch(function (err) { toast(err.message); });
+    },
+    markAllRead: function () { db.notifications = []; PM.save(); refresh(); toast("Notifications effacées"); },
+    savePage: function () {
+      var name = ((PM.$("#proName") || {}).value || "").trim();
+      var phone = ((PM.$("#proPhone") || {}).value || "").trim();
+      if (!name) return toast("Donne un nom à ta page");
+      db.profile.pro = true;
+      db.profile.pageName = name;
+      db.profile.pagePhone = phone;
+      PM.save(); refresh(); toast("Compte professionnel activé");
+    },
+    createAd: function () {
+      var title = ((PM.$("#adTitle") || {}).value || "").trim();
+      var budget = parseInt((PM.$("#adBudget") || {}).value, 10) || 0;
+      var audience = ((PM.$("#adAudience") || {}).value || "").trim();
+      if (!title) return toast("Ajoute un titre");
+      if (budget < 1000) return toast("Budget minimum : 1 000 FC");
+      db.campaigns.unshift({ id: PM.uid("ad"), title: title, budget: budget, audience: audience, t: PM.nowTime(), status: "En validation" });
+      PM.save(); refresh(); toast("Campagne enregistrée");
+    },
+    publishProduct: function () {
+      var name = ((PM.$("#sellName") || {}).value || "").trim();
+      var price = parseInt((PM.$("#sellPrice") || {}).value, 10) || 0;
+      var cat = ((PM.$("#sellCat") || {}).value || "Autre");
+      var desc = ((PM.$("#sellDesc") || {}).value || "").trim();
+      if (!name) return toast("Nom du produit obligatoire");
+      if (!price) return toast("Indique un prix");
+      var seed = PM.hash(name + Date.now());
+      var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate } : null;
+      db.products.unshift({ id: PM.uid("pr"), name: name, price: price, seller: db.me.name, commune: db.me.city, art: "market", seed: seed, cat: cat, media: media });
+      db.posts.unshift({ id: PM.uid("p"), by: "me", kind: "product", title: name, text: desc || name, price: price, likes: 0, comments: 0, shares: 0, art: "market", seed: seed, when: "À l'instant", media: media });
+      PM.save(); PM.go("market"); toast("Produit en vente");
+    },
+    desktopMode: function () { toast("La version ordinateur arrive bientôt"); },
+    openVideo: function (el) {
+      var v = null;
+      db.videos.forEach(function (x) { if (x.id === el.dataset.id) v = x; });
+      if (!v) return;
+      sheet(v.title, '<div style="padding:0 16px 12px"><div class="art-fill" style="border-radius:18px;overflow:hidden;height:220px">' + art(v.art, v.seed, 400, 400) + "</div>" +
+        '<div class="small muted" style="margin-top:8px">' + fmt(v.views) + " vues</div></div>");
+    },
+    openPhoto: function (el) {
+      var p = null;
+      db.photos.forEach(function (x) { if (x.id === el.dataset.id) p = x; });
+      if (!p) return;
+      sheet(p.title, '<div style="padding:0 16px 12px"><div class="art-fill" style="border-radius:18px;overflow:hidden">' + art(p.art, p.seed, 400, 500) + "</div></div>");
+    },
+    openPost: function (el) {
+      var p = PM.postById(el.dataset.id);
+      if (!p) return;
+      closeLayers();
+      PM.go("home");
+      setTimeout(function () {
+        var nodes = PM.$$(".post");
+        var idx = db.posts.indexOf(p);
+        if (nodes[idx]) nodes[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 60);
+    },
+    tour: function () { openTour(0); },
+    tourNext: function (el) {
+      var i = parseInt(el.dataset.id, 10) + 1;
+      if (i >= TOUR.length) return closeLayers();
+      openTour(i);
+    },
+    tourClose: function () { closeLayers(); }
+  };
+
+  PM.pickHtml = pickHtml;
+  PM.filterChips = filterChips;
+  PM._actions = ACTIONS;
+  PM.toast = toast;
+  PM.closeLayers = closeLayers;
+  PM.openComments = openComments;
+  PM.openLayer = openLayer;
+
+  /* ---------------- événements ---------------- */
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest ? e.target.closest("[data-action]") : null;
+    if (!el) return;
+    var fn = ACTIONS[el.dataset.action];
+    if (!fn) return;
+    e.preventDefault();
+    fn(el, e);
+  });
+
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.id === "searchInput") {
+      ui.query = e.target.value;
+      var pos = e.target.selectionStart;
+      PM.render();
+      var inp = PM.$("#searchInput");
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target && (e.target.id === "pubFile" || e.target.id === "pubCamera")) {
+      handlePick(e.target.files && e.target.files[0]);
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeLayers();
+    if (e.key === "Enter" && e.target && e.target.id === "chatText") {
+      e.preventDefault();
+      var btn = document.querySelector('[data-action="sendMessage"]');
+      if (btn) ACTIONS.sendMessage(btn);
+    }
+    if (e.key === "Enter" && e.target && e.target.id === "newComment") {
+      e.preventDefault();
+      var b = document.querySelector('[data-action="addComment"]');
+      if (b) ACTIONS.addComment(b);
+    }
+  });
+
+  /* ---------------- démarrage ---------------- */
+  function maybeTour() {
+    if (!db.settings.tourSeen) {
+      setTimeout(function () { openTour(0); }, 700);
+      db.settings.tourSeen = true;
+      PM.save();
+    }
+  }
+
+  function serverRequired() {
+    var screen = PM.$("#screen");
+    var tabbar = PM.$("#tabbar");
+    if (tabbar) tabbar.innerHTML = "";
+    if (!screen) return;
+    screen.innerHTML = '<div class="pad" style="padding-top:44px;text-align:center">' +
+      '<div style="width:64px;height:64px;border-radius:20px;overflow:hidden;margin:0 auto 16px">' + art("dance", 1, 120, 120) + "</div>" +
+      "<h2 style=\"margin:0 0 8px\">ProMixte</h2>" +
+      '<p class="muted">Cette application a besoin de son serveur pour fonctionner (comptes, messages, commandes).</p>' +
+      '<div class="note">Ouvre l’adresse fournie par Render, par exemple <b>https://promixte.onrender.com</b>. Le fichier HTML seul n’ouvre plus de démonstration.</div>' +
+      "</div>";
+  }
+
+  function boot() {
+    applyFont();
+    if (PM.hideSplash) setTimeout(PM.hideSplash, 450);
+    if (PM.cloud && PM.cloud.start) {
+      PM.cloud.start().then(function (server) {
+        if (!server) serverRequired();
+      }).catch(function () { serverRequired(); });
+      return;
+    }
+    serverRequired();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();

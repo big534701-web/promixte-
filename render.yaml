@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: promixte
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: PAYMENTS_DEMO
+        value: "1"
+      - key: PAY_USD_RATE
+        value: "2800"
+      - key: PUBLIC_URL
+        sync: false
+      # Base + fichiers chez Supabase (voir README-SUPABASE.md)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: promixte
+      - key: PROMIXTE_UPLOAD_MAX
+        value: "125829120"
