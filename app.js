@@ -67,6 +67,7 @@
     document.documentElement.style.setProperty("--font-scale", db.settings.font || 1);
   }
   var shopPhotoUrl = null;
+  var dishPhotoUrl = null;
   var productPhotoUrl = null;
   var recState = { on: false, rec: null, stream: null, chunks: [], started: 0 };
   function resetRec() {
@@ -777,6 +778,45 @@
         toast("Autorise le micro pour enregistrer un vocal");
       });
     },
+    createResto: function () {
+      var name = ((PM.$("#restoName") || {}).value || "").trim();
+      var phone = ((PM.$("#restoPhone") || {}).value || "").trim();
+      var about = ((PM.$("#restoAbout") || {}).value || "").trim();
+      if (name.length < 3) return toast("Nom du restaurant : 3 caractères minimum");
+      if (!PM.cloud || !PM.cloud.createShop) return toast("Serveur requis");
+      toast("Création du compte restaurant…");
+      PM.cloud.createShop(name, about, null, { type: "restaurant", phone: phone })
+        .then(function () { toast("Compte restaurant créé"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    createDriver: function () {
+      var name = ((PM.$("#drvName") || {}).value || "").trim();
+      var phone = ((PM.$("#drvPhone") || {}).value || "").trim();
+      var zone = ((PM.$("#drvZone") || {}).value || "").trim();
+      if (name.length < 2) return toast("Entre ton nom");
+      if (!PM.cloud || !PM.cloud.createShop) return toast("Serveur requis");
+      toast("Création du compte chauffeur…");
+      PM.cloud.createShop(name, zone, null, { type: "chauffeur", phone: phone })
+        .then(function () { db.ui.driverForm = false; toast("Compte chauffeur créé"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    becomeDriver: function () {
+      db.ui.driverForm = true;
+      PM.render();
+    },
+    dishPhoto: function () { var i = PM.$("#dishPhoto"); if (i) i.click(); },
+    addDish: function () {
+      var name = ((PM.$("#dishName") || {}).value || "").trim();
+      var price = Number(((PM.$("#dishPrice") || {}).value || "0").replace(/\s/g, ""));
+      var prep = ((PM.$("#dishPrep") || {}).value || "").trim();
+      if (name.length < 3) return toast("Nom du plat : 3 caractères minimum");
+      if (!(price > 0)) return toast("Entre un prix");
+      if (!PM.cloud || !PM.cloud.addDish) return toast("Serveur requis");
+      toast("Publication du plat…");
+      PM.cloud.addDish({ name: name, price: price, prep: prep, photo: dishPhotoUrl })
+        .then(function () { toast("Plat publié"); dishPhotoUrl = null; })
+        .catch(function (e) { toast(e.message); });
+    },
     shopPhoto: function () { var i = PM.$("#shopPhoto"); if (i) i.click(); },
     productPhoto: function () { var i = PM.$("#prPhoto"); if (i) i.click(); },
     createShop: function () {
@@ -1279,6 +1319,18 @@
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target && e.target.id === "dishPhoto") {
+      var dimg = e.target.files && e.target.files[0];
+      if (!dimg || !PM.cloud || !PM.cloud.uploadFile) return;
+      toast("Envoi de la photo…");
+      PM.cloud.uploadFile(dimg).then(function (info) {
+        dishPhotoUrl = info.url;
+        var pv = PM.$("#dishPhotoPrev");
+        if (pv) pv.innerHTML = '<img src="' + info.url + '" style="width:100%;border-radius:14px">';
+        toast("Photo prête");
+      }).catch(function (err) { toast(err.message || "Envoi impossible"); });
+      return;
+    }
     if (e.target && (e.target.id === "shopPhoto" || e.target.id === "prPhoto")) {
       var img = e.target.files && e.target.files[0];
       if (!img || !PM.cloud || !PM.cloud.uploadFile) return;

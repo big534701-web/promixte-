@@ -435,15 +435,52 @@
 
   /* ---------------- manger ---------------- */
   function screenFood() {
-    return pageHead("Manger") +
-      '<div class="note">' + L("Les plats publiés par les vendeurs de ta ville.") + "</div>" +
+    var restos = (db.shops || []).filter(function (x) { return x.type === "restaurant"; });
+    var mine = db.myShop && db.myShop.type === "restaurant";
+    var myDishes = (db.dishes || []).filter(function (d) { return d.ownerId === (db.me && db.me.id); });
+    var head = pageHead("Manger") +
+      '<div class="note">' + L("Les plats publiés par les restaurants de ta ville. Appelle le restaurant pour commander.") + "</div>";
+
+    if (restos.length) {
+      head += '<div class="section-title">' + L("Restaurants") + "</div>" +
+        restos.map(function (r) {
+          return '<div class="order-item"><span class="thumb">' + (r.photo ? '<img src="' + esc(r.photo) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
+            '<div class="body"><b>' + esc(r.name) + "</b><span>" + esc(r.about || "") + "</span>" +
+            '<span class="small muted">' + esc(r.phone || "") + "</span></div>" +
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+            (r.phone ? '<a class="btn sm primary" href="tel:' + esc(r.phone) + '">' + L("Appeler") + "</a>" : "") +
+            '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + r.ownerId + '">' + L("Message") + "</button>" +
+            "</div></div>";
+        }).join("");
+    }
+
+    head += '<div class="section-title">' + (mine ? L("Mon restaurant") : L("Vendre mes plats")) + "</div>";
+    head += mine
+      ? '<div class="pad" style="padding-top:0"><div class="note">' + esc(db.myShop.name) + " · " + esc(db.myShop.phone || "") + "</div>" +
+        '<div class="field"><label>' + L("Nom du plat") + '</label><input id="dishName" maxlength="80" placeholder="Ex. Poulet mayo"></div>' +
+        '<div class="field"><label>' + L("Prix (FC)") + '</label><input id="dishPrice" inputmode="numeric" placeholder="8000"></div>' +
+        '<div class="field"><label>' + L("Prêt en") + '</label><input id="dishPrep" placeholder="25 min"></div>' +
+        '<div class="field"><label>' + L("Photo du plat") + '</label><button class="btn ghost block" data-action="dishPhoto">' + ico("camera") + " Choisir une photo</button>" +
+        '<input id="dishPhoto" type="file" accept="image/*" hidden><div id="dishPhotoPrev" class="media-pick" style="margin-top:10px;min-height:0;border:0"></div></div>' +
+        '<button class="btn primary block" data-action="addDish">' + L("Publier le plat") + "</button>" +
+        (myDishes.length ? myDishes.map(function (d) {
+          return '<div class="order-item"><span class="thumb">' + (d.media ? '<img src="' + esc(d.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 1, 100, 100)) + "</span>" +
+            '<div class="body"><b>' + esc(d.name) + "</b><span>" + fc(d.price) + "</span></div></div>";
+        }).join("") : "") + "</div>"
+      : '<div class="pad" style="padding-top:0"><div class="field"><label>' + L("Nom du restaurant") + '</label><input id="restoName" maxlength="60" placeholder="Ex. Chez Mama Nicole"></div>' +
+        '<div class="field"><label>' + L("Téléphone pour les commandes") + '</label><input id="restoPhone" inputmode="tel" placeholder="08…" value="' + esc((db.me && db.me.phone) || "") + '"></div>' +
+        '<div class="field"><label>' + L("Quartier / présentation") + '</label><input id="restoAbout" maxlength="200" placeholder="Ex. Matonge, plats à emporter"></div>' +
+        '<button class="btn primary block" data-action="createResto">' + L("Créer mon compte restaurant") + "</button></div>";
+
+    head += '<div class="section-title">' + L("Plats disponibles") + "</div>" +
       (db.dishes.length ? db.dishes.map(function (d) {
         return '<div class="order-item" style="align-items:flex-start"><span class="thumb" style="width:76px;height:76px;flex:0 0 76px">' +
-          (d.media ? '<img src="' + esc(d.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover;' + (d.media.filter && d.media.filter !== "none" ? PM.FILTERS[d.media.filter] : "") + '">' : art(d.art, d.seed, 160, 160)) + "</span>" +
+          (d.media ? '<img src="' + esc(d.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
           '<div class="body"><b>' + esc(d.name) + "</b><span>" + esc(d.seller) + " · " + esc(d.commune) + "</span>" +
           '<span class="tiny muted">' + L("Prêt en") + " " + esc(d.prep) + "</span><br>" +
           '<button class="btn sm primary" style="margin-top:8px" data-action="orderDish" data-id="' + d.id + '">' + L("Commander") + " · " + fc(d.price) + "</button></div></div>";
       }).join("") : '<div class="empty">' + L("Aucun plat publié pour l'instant.") + "</div>");
+    return head;
   }
 
   /* ---------------- moto ---------------- */
@@ -459,6 +496,24 @@
         '<div class="field"><label>' + L("Prix proposé (FC, facultatif)") + '</label><input id="ridePrice" inputmode="numeric" placeholder="5000"></div>' +
         '<button class="btn primary block" data-action="requestRide">' + L("Demander une course") + "</button>" +
       "</div>" +
+      '<div class="section-title">' + L("Chauffeurs disponibles") + "</div>" +
+      (function () {
+        var drivers = (db.shops || []).filter(function (x) { return x.type === "chauffeur"; });
+        if (!drivers.length || (db.ui && db.ui.driverForm)) {
+          return '<div class="pad" style="padding-top:0"><div class="field"><label>' + L("Nom (chauffeur)") + '</label><input id="drvName" maxlength="60" placeholder="Ex. Papa Moto"></div>' +
+            '<div class="field"><label>' + L("Téléphone") + '</label><input id="drvPhone" inputmode="tel" placeholder="08…" value="' + esc((db.me && db.me.phone) || "") + '"></div>' +
+            '<div class="field"><label>' + L("Zone de travail") + '</label><input id="drvZone" maxlength="120" placeholder="Ex. Limete, Matete"></div>' +
+            '<button class="btn primary block" data-action="createDriver">' + L("Créer mon compte chauffeur") + "</button></div>";
+        }
+        return drivers.map(function (d) {
+          return '<div class="order-item"><span class="thumb">' + art("moto", 1, 100, 100) + "</span>" +
+            '<div class="body"><b>' + esc(d.name) + "</b><span>" + esc(d.about || "") + "</span>" +
+            '<span class="small muted">' + esc(d.phone || "") + "</span></div>" +
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+            (d.phone ? '<a class="btn sm primary" href="tel:' + esc(d.phone) + '">' + L("Appeler") + "</a>" : "") +
+            '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + d.ownerId + '">' + L("Message") + "</button></div></div>";
+        }).join("") + '<div class="pad" style="padding-top:0"><button class="btn ghost block" data-action="becomeDriver">' + L("Devenir chauffeur moi aussi") + "</button></div>";
+      })() +
       '<div class="section-title">' + L("Demandes en cours") + "</div>" +
       (rides.length ? rides.map(function (r) {
         return '<div class="order-item"><span class="thumb">' + art("ride", 2, 100, 100) + "</span>" +

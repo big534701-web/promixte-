@@ -395,12 +395,14 @@ function stateFor(meId) {
     })),
     shops: (db.shops || []).map((sh) => ({
       id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null,
+      type: sh.type || "boutique", phone: sh.phone || "",
       ownerId: sh.ownerId, owner: sh.ownerId && userById(sh.ownerId) ? userById(sh.ownerId).name : "",
       items: db.products.filter((x) => x.shopId === sh.id).length
     })),
     myShop: (() => {
       const sh = (db.shops || []).find((x) => x.ownerId === meId);
-      return sh ? { id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null } : null;
+      return sh ? { id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null,
+        type: sh.type || "boutique", phone: sh.phone || "" } : null;
     })(),
     products: db.products.map((p) => ({
       id: p.id, name: p.name, price: p.price, cat: p.cat, art: p.art, seed: p.seed, media: p.media || null,
@@ -741,7 +743,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "8.2.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "8.3.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -753,7 +755,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "8.2.0",
+      version: "8.3.0",
       storage: REMOTE ? "supabase" : "local",
       bucket: SB_BUCKET,
       urlHost: SB_URL ? SB_URL.replace(/^https?:\/\//, "").split("/")[0] : null,
@@ -780,7 +782,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "8.2.0",
+      ok: true, app: "promixte", users: db.users.length, version: "8.3.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1242,7 +1244,15 @@ async function handleApi(req, res, url) {
     if (name.length < 3) return fail(res, 400, "Nom de la boutique : 3 caractères minimum");
     db.shops = db.shops || [];
     if (db.shops.some((x) => x.ownerId === user.id)) return fail(res, 409, "Tu as déjà une boutique");
-    const shop = { id: uid("sh"), ownerId: user.id, name, about, photo, at: now() };
+    const type = ["boutique", "restaurant", "chauffeur"].indexOf(String(body.type || "")) > -1 ? String(body.type) : "boutique";
+    const phone = clamp(body.phone, 25).trim() || user.phone;
+    const shop = { id: uid("sh"), ownerId: user.id, name, about, photo, type, phone, at: now() };
+    if (body.replace && db.shops.some((x) => x.ownerId === user.id)) {
+      const old = db.shops.find((x) => x.ownerId === user.id);
+      Object.assign(old, { name, about, photo, type, phone });
+      saveDb(); broadcast();
+      return json(res, 200, { shop: old });
+    }
     db.shops.push(shop);
     saveDb(); broadcast();
     return json(res, 201, { shop });
@@ -1268,6 +1278,26 @@ async function handleApi(req, res, url) {
     db.products.push(product);
     saveDb(); broadcast();
     return json(res, 201, { product: { id: product.id, name, price, cat } });
+  }
+
+  if (p === "/api/dishes" && method === "POST") {
+    const body = await readBody(req);
+    const name = clamp(body.name, 80).trim();
+    const price = Math.max(0, Math.round(Number(body.price) || 0));
+    const prep = clamp(body.prep, 30).trim() || "20 min";
+    const photo = typeof body.photo === "string" ? uploadRef(body.photo) : null;
+    if (name.length < 3) return fail(res, 400, "Nom du plat : 3 caractères minimum");
+    if (price <= 0) return fail(res, 400, "Prix invalide");
+    const shop = (db.shops || []).find((x) => x.ownerId === user.id);
+    const dish = {
+      id: uid("dsh"), name, price, prep,
+      media: photo ? { url: photo, type: "image" } : null,
+      ownerId: user.id, shopId: shop ? shop.id : null,
+      seller: user.name, commune: user.commune || "", at: now()
+    };
+    db.dishes.push(dish);
+    saveDb(); broadcast();
+    return json(res, 201, { dish: { id: dish.id } });
   }
 
   if (p.startsWith("/api/products/") && method === "DELETE") {

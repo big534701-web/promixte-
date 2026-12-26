@@ -444,9 +444,14 @@
     return api("/rides/" + id + "/accept", { method: "POST" }).then(function () { return refresh(); });
   };
 
-  cloud.createShop = function (name, about, photo) {
-    return api("/shop", { method: "POST", body: { name: name, about: about, photo: photo } })
-      .then(function () { return refresh(); });
+  cloud.createShop = function (name, about, photo, extra) {
+    var body = { name: name, about: about, photo: photo };
+    if (extra) { body.type = extra.type; body.phone = extra.phone; if (extra.replace) body.replace = true; }
+    return api("/shop", { method: "POST", body: body }).then(function () { return refresh(); });
+  };
+
+  cloud.addDish = function (data) {
+    return api("/dishes", { method: "POST", body: data }).then(function () { return refresh(); });
   };
 
   cloud.addProduct = function (data) {
