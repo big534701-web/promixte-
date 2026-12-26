@@ -89,6 +89,9 @@
     db.follows = state.follows || [];
     db.notifications = state.notifications || [];
     db.notifUnread = state.notifUnread || 0;
+    db.rideRequests = state.rideRequests || [];
+    db.shops = state.shops || [];
+    db.myShop = state.myShop || null;
     db.msgUnread = state.msgUnread || 0;
     db.likes = []
       .concat((state.posts || []).filter(function (p) { return p.liked; }).map(function (p) { return p.id; }))
@@ -432,6 +435,14 @@
   }
 
   cloud.uploadFile = upload;
+
+  cloud.requestRide = function (data) {
+    return api("/rides", { method: "POST", body: data }).then(function () { return refresh(); });
+  };
+
+  cloud.acceptRide = function (id) {
+    return api("/rides/" + id + "/accept", { method: "POST" }).then(function () { return refresh(); });
+  };
 
   cloud.createShop = function (name, about, photo) {
     return api("/shop", { method: "POST", body: { name: name, about: about, photo: photo } })

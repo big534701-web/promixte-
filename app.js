@@ -976,6 +976,31 @@
     requestRide: function () {
       var from = ((PM.$("#rideFrom") || {}).value || "").trim();
       var to = ((PM.$("#rideTo") || {}).value || "").trim();
+      var note = ((PM.$("#rideNote") || {}).value || "").trim();
+      var phone = ((PM.$("#ridePhone") || {}).value || "").trim();
+      var price = Number(((PM.$("#ridePrice") || {}).value || "0").replace(/\s/g, "")) || 0;
+      if (!from || !to) return toast("Indique le départ et l'arrivée");
+      if (!PM.cloud || !PM.cloud.requestRide) return toast("Serveur requis");
+      toast("Envoi de la demande…");
+      PM.cloud.requestRide({ from: from, to: to, note: note, phone: phone, price: price })
+        .then(function () { toast("Demande envoyée aux chauffeurs"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    acceptRide: function (el) {
+      if (!PM.cloud || !PM.cloud.acceptRide) return;
+      PM.cloud.acceptRide(el.dataset.id).then(function () { toast("Course acceptée"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    chooseRide: function (el) {
+      var r = null;
+      db.rides.forEach(function (x) { if (x.id === el.dataset.id) r = x; });
+      if (!r) return;
+      addOrder({ kind: "ride", title: r.from + " → " + r.to, detail: r.min + " min · prix à confirmer", amount: r.price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
+      ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
+    },
+    requestRide: function () {
+      var from = ((PM.$("#rideFrom") || {}).value || "").trim();
+      var to = ((PM.$("#rideTo") || {}).value || "").trim();
       if (!from || !to) return toast("Indique le départ et l'arrivée");
       var price = 5000;
       db.rides.forEach(function (r) {
@@ -1202,8 +1227,30 @@
     fn(el, e);
   });
 
+  document.addEventListener("loadedmetadata", function (e) {
+    var el = e.target;
+    if (!el || el.tagName !== "VIDEO") return;
+    if (el.videoWidth > 0 && isFinite(el.duration)) return;
+    var host = el.parentNode;
+    if (!host || host.querySelector(".vid-fail")) return;
+    var box = document.createElement("div");
+    box.className = "vid-fail";
+    box.innerHTML = "Vidéo illisible dans ce navigateur (format non pris en charge ou fichier absent). " +
+      '<a href="' + (el.getAttribute("src") || "#") + '" target="_blank" rel="noopener">Ouvrir la vidéo</a>';
+    host.appendChild(box);
+  }, true);
+
   document.addEventListener("error", function (e) {
     var el = e.target;
+    if (el && el.tagName === "IMG" && el.getAttribute("src")) {
+      var hostI = el.parentNode;
+      if (!hostI || hostI.querySelector(".img-fail")) return;
+      var bi = document.createElement("div");
+      bi.className = "img-fail";
+      bi.textContent = "Image indisponible (elle a peut-être été effacée au redémarrage du serveur).";
+      hostI.appendChild(bi);
+      return;
+    }
     if (!el || el.tagName !== "VIDEO" || !el.getAttribute("src")) return;
     var host = el.parentNode;
     if (!host || host.querySelector(".vid-fail")) return;

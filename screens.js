@@ -448,13 +448,29 @@
 
   /* ---------------- moto ---------------- */
   function screenMoto() {
+    var rides = db.rideRequests || [];
     return pageHead("Moto et taxi") +
-      '<div class="note">' + L("Courses dans Kinshasa. Prix affichés à titre d'exemple, à confirmer avec le chauffeur.") + "</div>" +
+      '<div class="note">' + L("Dis où tu es et où tu vas : les chauffeurs de Kin voient ta demande, t’appellent ou t’écrivent.") + "</div>" +
       '<div class="ride-form">' +
         '<div class="field"><label>' + L("Départ") + '</label><input id="rideFrom" placeholder="Ex. Bandalungwa" autocomplete="off"></div>' +
         '<div class="field"><label>' + L("Arrivée") + '</label><input id="rideTo" placeholder="Ex. Gombe" autocomplete="off"></div>' +
+        '<div class="field"><label>' + L("Repère / localisation") + '</label><input id="rideNote" placeholder="Ex. devant la pharmacie, avenue Kasa-Vubu" autocomplete="off"></div>' +
+        '<div class="field"><label>' + L("Téléphone à appeler") + '</label><input id="ridePhone" inputmode="tel" placeholder="08…" value="' + esc((db.me && db.me.phone) || "") + '"></div>' +
+        '<div class="field"><label>' + L("Prix proposé (FC, facultatif)") + '</label><input id="ridePrice" inputmode="numeric" placeholder="5000"></div>' +
         '<button class="btn primary block" data-action="requestRide">' + L("Demander une course") + "</button>" +
       "</div>" +
+      '<div class="section-title">' + L("Demandes en cours") + "</div>" +
+      (rides.length ? rides.map(function (r) {
+        return '<div class="order-item"><span class="thumb">' + art("ride", 2, 100, 100) + "</span>" +
+          '<div class="body"><b>' + esc(r.from) + " → " + esc(r.to) + "</b>" +
+          '<span>' + esc(r.byName) + (r.price ? " · " + fc(r.price) : "") + (r.note ? " · " + esc(r.note) : "") + "</span>" +
+          '<span class="small muted">' + esc(r.phone || "") + " · " + (r.status === "accepted" ? L("Chauffeur trouvé") : L("En attente")) + "</span></div>" +
+          '<div style="display:flex;flex-direction:column;gap:6px">' +
+          (r.phone ? '<a class="btn sm primary" href="tel:' + esc(r.phone) + '">' + L("Appeler") + "</a>" : "") +
+          (r.mine ? "" : '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + r.by + '">' + L("Message") + "</button>") +
+          (r.mine || r.accepted ? "" : '<button class="btn sm ghost" data-action="acceptRide" data-id="' + r.id + '">' + L("J’accepte") + "</button>") +
+          "</div></div>";
+      }).join("") : '<div class="empty"><b>' + L("Aucune demande") + "</b><p>" + L("Sois le premier à demander une course.") + "</p></div>") +
       '<div class="section-title">' + L("Trajets fréquents") + "</div>" +
       db.rides.map(function (r) {
         return '<div class="order-item"><span class="thumb">' + art("ride", r.seed || 2, 100, 100) + "</span>" +

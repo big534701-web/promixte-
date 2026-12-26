@@ -104,7 +104,7 @@ const DEMO_PHONES = ["0810000000", "0810000001", "0810000002", "0810000003", "08
 function emptyDb() {
   return {
     seedVersion: 2, users: [], posts: [], stories: [], reels: [], products: [], dishes: [],
-    messages: [], orders: [], follows: [], transactions: [], calls: [], shops: [],
+    messages: [], orders: [], follows: [], transactions: [], calls: [], shops: [], rides: [],
     sessions: {}, payments: [], campaigns: [], audit: []
   };
 }
@@ -112,6 +112,7 @@ function seed() { return emptyDb(); }
 
 function migrateDb(d) {
   if (!Array.isArray(d.shops)) d.shops = [];
+  if (!Array.isArray(d.rides)) d.rides = [];
   if (!d.seedVersion || d.seedVersion < 2) {
     const demo = new Set(DEMO_PHONES);
     const gone = new Set((d.users || []).filter((u) => demo.has(digits(u.phone)) || u.seed).map((u) => u.id));
@@ -371,6 +372,13 @@ function stateFor(meId) {
     posts: db.posts.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => mapPost(p, meId)),
     reels: db.reels.map((r) => mapReel(r, meId)),
     stories: db.stories.filter((x) => !x.createdAt || now() - x.createdAt < 24 * 3600 * 1000),
+    rideRequests: (db.rides || []).filter((r) => r.status !== "done").slice(-30).map((r) => ({
+      id: r.id, from: r.from, to: r.to, phone: r.phone || "", note: r.note || "",
+      price: r.price || 0, status: r.status || "open", by: r.by,
+      byName: r.by && userById(r.by) ? userById(r.by).name : "",
+      mine: r.by === meId, accepted: r.acceptedBy ? r.acceptedBy === meId : false,
+      at: r.at
+    })),
     shops: (db.shops || []).map((sh) => ({
       id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null,
       ownerId: sh.ownerId, owner: sh.ownerId && userById(sh.ownerId) ? userById(sh.ownerId).name : "",
@@ -719,11 +727,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "8.1.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "8.2.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "8.1.0",
+      ok: true, app: "promixte", users: db.users.length, version: "8.2.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1149,6 +1157,32 @@ async function handleApi(req, res, url) {
     if (err) return fail(res, 400, err);
     saveDb(); broadcast();
     return json(res, 200, { state: stateFor(user.id) });
+  }
+
+  if (p === "/api/rides" && method === "POST") {
+    const body = await readBody(req);
+    const from = clamp(body.from, 80).trim();
+    const to = clamp(body.to, 80).trim();
+    const phone = clamp(body.phone, 25).trim() || user.phone;
+    const note = clamp(body.note, 200).trim();
+    const price = Math.max(0, Math.round(Number(body.price) || 0));
+    if (from.length < 2 || to.length < 2) return fail(res, 400, "Indique le départ et l'arrivée");
+    db.rides = db.rides || [];
+    const ride = { id: uid("rd"), by: user.id, from, to, phone, note, price, status: "open", at: now() };
+    db.rides.push(ride);
+    saveDb(); broadcast();
+    return json(res, 201, { ride: { id: ride.id } });
+  }
+
+  if (p.startsWith("/api/rides/") && method === "POST") {
+    const id = p.slice("/api/rides/".length).replace("/accept", "");
+    const ride = (db.rides || []).find((r) => r.id === id);
+    if (!ride) return fail(res, 404, "Course introuvable");
+    if (ride.by === user.id) return fail(res, 400, "C'est ta propre course");
+    ride.acceptedBy = user.id;
+    ride.status = "accepted";
+    saveDb(); broadcast();
+    return json(res, 200, { ok: true });
   }
 
   if (p === "/api/shop" && method === "POST") {

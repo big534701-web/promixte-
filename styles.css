@@ -642,3 +642,5 @@ img.avatar{object-fit:cover;background:#dde3f5}
 
 .vid-fail{margin:8px;padding:12px 14px;border-radius:12px;background:#fdeceb;color:#8f1d14;font-size:.8rem;line-height:1.45}
 .vid-fail a{color:#8f1d14;font-weight:700;text-decoration:underline}
+
+.img-fail{margin:8px;padding:12px 14px;border-radius:12px;background:#fdf2e6;color:#8a5a12;font-size:.78rem;line-height:1.45}
