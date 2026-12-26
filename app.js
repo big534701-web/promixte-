@@ -817,6 +817,9 @@
         .then(function () { toast("Plat publié"); dishPhotoUrl = null; })
         .catch(function (e) { toast(e.message); });
     },
+    storageSettings: function () {
+      if (PM.cloud && PM.cloud.openStorage) PM.cloud.openStorage();
+    },
     shopPhoto: function () { var i = PM.$("#shopPhoto"); if (i) i.click(); },
     productPhoto: function () { var i = PM.$("#prPhoto"); if (i) i.click(); },
     createShop: function () {
@@ -1013,6 +1016,16 @@
       addOrder({ kind: "ride", title: r.from + " → " + r.to, detail: r.min + " min · prix à confirmer", amount: r.price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
       ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
     },
+    myLocation: function () {
+      if (!navigator.geolocation) return toast("Localisation non disponible");
+      toast("Recherche de ta position…");
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        window.__pmGeo = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        var note = PM.$("#rideNote");
+        if (note && !note.value) note.value = "Position GPS partagée";
+        toast("Position enregistrée");
+      }, function () { toast("Autorise la localisation dans Chrome"); }, { enableHighAccuracy: true, timeout: 10000 });
+    },
     requestRide: function () {
       var from = ((PM.$("#rideFrom") || {}).value || "").trim();
       var to = ((PM.$("#rideTo") || {}).value || "").trim();
@@ -1022,7 +1035,8 @@
       if (!from || !to) return toast("Indique le départ et l'arrivée");
       if (!PM.cloud || !PM.cloud.requestRide) return toast("Serveur requis");
       toast("Envoi de la demande…");
-      PM.cloud.requestRide({ from: from, to: to, note: note, phone: phone, price: price })
+      var geo = window.__pmGeo || {};
+      PM.cloud.requestRide({ from: from, to: to, note: note, phone: phone, price: price, lat: geo.lat, lng: geo.lng })
         .then(function () { toast("Demande envoyée aux chauffeurs"); })
         .catch(function (e) { toast(e.message); });
     },

@@ -449,7 +449,9 @@
             '<span class="small muted">' + esc(r.phone || "") + "</span></div>" +
             '<div style="display:flex;flex-direction:column;gap:6px">' +
             (r.phone ? '<a class="btn sm primary" href="tel:' + esc(r.phone) + '">' + L("Appeler") + "</a>" : "") +
+          (r.lat ? '<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + r.lat + "," + r.lng + '">' + L("Carte") + "</a>" : "") +
             '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + r.ownerId + '">' + L("Message") + "</button>" +
+            (r.lat ? '<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + r.lat + "," + r.lng + '">' + L("Carte") + "</a>" : "") +
             "</div></div>";
         }).join("");
     }
@@ -494,6 +496,7 @@
         '<div class="field"><label>' + L("Repère / localisation") + '</label><input id="rideNote" placeholder="Ex. devant la pharmacie, avenue Kasa-Vubu" autocomplete="off"></div>' +
         '<div class="field"><label>' + L("Téléphone à appeler") + '</label><input id="ridePhone" inputmode="tel" placeholder="08…" value="' + esc((db.me && db.me.phone) || "") + '"></div>' +
         '<div class="field"><label>' + L("Prix proposé (FC, facultatif)") + '</label><input id="ridePrice" inputmode="numeric" placeholder="5000"></div>' +
+        '<button class="btn ghost block" data-action="myLocation" style="margin-bottom:10px">' + L("Utiliser ma position GPS") + "</button>" +
         '<button class="btn primary block" data-action="requestRide">' + L("Demander une course") + "</button>" +
       "</div>" +
       '<div class="section-title">' + L("Chauffeurs disponibles") + "</div>" +
@@ -511,7 +514,8 @@
             '<span class="small muted">' + esc(d.phone || "") + "</span></div>" +
             '<div style="display:flex;flex-direction:column;gap:6px">' +
             (d.phone ? '<a class="btn sm primary" href="tel:' + esc(d.phone) + '">' + L("Appeler") + "</a>" : "") +
-            '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + d.ownerId + '">' + L("Message") + "</button></div></div>";
+            '<button class="btn sm ghost" data-action="go" data-route="chat" data-id="' + d.ownerId + '">' + L("Message") + "</button>" +
+            (d.lat ? '<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + "," + d.lng + '">' + L("Carte") + "</a>" : "") + "</div></div>";
         }).join("") + '<div class="pad" style="padding-top:0"><button class="btn ghost block" data-action="becomeDriver">' + L("Devenir chauffeur moi aussi") + "</button></div>";
       })() +
       '<div class="section-title">' + L("Demandes en cours") + "</div>" +
@@ -675,6 +679,7 @@
       '<div class="section-title">' + L("Aide") + "</div>" +
       '<button class="rowlink" data-action="go" data-route="help"><span class="lbl">' + L("Aide") + "</span>" + ico("chevR") + "</button>" +
       '<button class="rowlink" data-action="go" data-route="policy"><span class="lbl">' + L("Politique de confidentialité") + "</span>" + ico("chevR") + "</button>" +
+      '<button class="rowlink" data-action="storageSettings"><span class="lbl">' + L("Stockage permanent (Supabase)") + "</span>" + ico("chevR") + "</button>" +
       '<button class="rowlink" data-action="go" data-route="terms"><span class="lbl">' + L("Conditions d’utilisation") + "</span>" + ico("chevR") + "</button>" +
       '<button class="rowlink" data-action="go" data-route="about"><span class="lbl">' + L("À propos") + "</span>" + ico("chevR") + "</button>" +
       '<div class="section-title">' + L("Compte") + "</div>" +

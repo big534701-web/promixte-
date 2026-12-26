@@ -26,9 +26,25 @@
     } catch (e) {}
   }
 
+  var SB_KEY_LOCAL = "promixte.sb";
+  function sbConfig() {
+    try { return JSON.parse(window.localStorage.getItem(SB_KEY_LOCAL) || "null"); } catch (e) { return null; }
+  }
+  function sbSave(cfg) {
+    try {
+      if (cfg) window.localStorage.setItem(SB_KEY_LOCAL, JSON.stringify(cfg));
+      else window.localStorage.removeItem(SB_KEY_LOCAL);
+    } catch (e) {}
+  }
+  function sbHeaders() {
+    var c = sbConfig();
+    if (!c || !c.url || !c.key) return {};
+    return { "x-sb-url": c.url, "x-sb-key": c.key, "x-sb-bucket": c.bucket || "promixte" };
+  }
+
   function api(path, opts) {
     opts = opts || {};
-    var headers = { "content-type": "application/json" };
+    var headers = Object.assign({ "content-type": "application/json" }, sbHeaders());
     if (token) headers.authorization = "Bearer " + token;
     return fetch("/api" + path, {
       method: opts.method || "GET",
@@ -51,7 +67,7 @@
     if (file && file.size > 4 * 1024 * 1024) {
       toast("Envoi en cours… " + Math.round(file.size / (1024 * 1024)) + " Mo, ne ferme pas l'application");
     }
-    var headers = {};
+    var headers = sbHeaders();
     if (token) headers.authorization = "Bearer " + token;
     headers["content-type"] = file.type || "application/octet-stream";
     return fetch("/api/upload", { method: "POST", headers: headers, body: file }).then(function (res) {
@@ -245,6 +261,8 @@
     fields.appendChild(showPassToggle(["stPass", "stPass2"]));
 
     var submit = $("#authSubmit"), errBox = $("#authError");
+    var storageBtn = $("#setupStorage");
+    if (storageBtn) storageBtn.onclick = function () { cloud.openStorage(); };
     var restoreBtn = $("#setupRestore");
     if (restoreBtn) restoreBtn.onclick = function () {
       var input = document.createElement("input");
@@ -435,6 +453,15 @@
   }
 
   cloud.uploadFile = upload;
+  cloud.sbConfig = sbConfig;
+  cloud.sbSave = sbSave;
+  cloud.saveStorage = function (url, key, bucket) {
+    sbSave({ url: String(url || "").replace(/\/+$/, ""), key: String(key || "").trim(), bucket: bucket || "promixte" });
+    return Promise.resolve(true);
+  };
+  cloud.testStorage = function () {
+    return fetch("/api/diag", { headers: sbHeaders(), cache: "no-store" }).then(function (r) { return r.json(); });
+  };
 
   cloud.requestRide = function (data) {
     return api("/rides", { method: "POST", body: data }).then(function () { return refresh(); });
@@ -481,6 +508,48 @@
       if (PM.db) PM.db.notifUnread = 0;
       PM.render();
     }).catch(function () {});
+  };
+
+  cloud.openStorage = function () {
+    var c = sbConfig() || {};
+    var box = overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Stockage permanent</h3>' +
+      '<p class="pm-text">Sans ce réglage, Render efface les comptes, photos et vidéos à chaque redémarrage. ' +
+      'Colle ici l’adresse de ton projet Supabase et sa clé <b>service_role</b>. Elles restent sur ton téléphone et ne sont envoyées qu’à ton serveur.</p>' +
+      '<div class="auth-card" style="max-width:none">' +
+      '<div class="field"><label>Adresse du projet</label><input id="sbUrl" placeholder="https://xxxx.supabase.co" value="' + esc(c.url || "") + '"></div>' +
+      '<div class="field"><label>Clé service_role</label><input id="sbKey" placeholder="eyJhbGciOi…" value="' + esc(c.key || "") + '"></div>' +
+      '<div class="field"><label>Bucket</label><input id="sbBucket" placeholder="promixte" value="' + esc(c.bucket || "promixte") + '"></div>' +
+      '</div>' +
+      '<div id="sbResult" class="pm-text"></div>' +
+      '<button class="pm-row" data-sb="save">Enregistrer et tester</button>' +
+      '<button class="pm-row pm-cancel" data-sb="close">Fermer</button>'
+    );
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-sb]") : null;
+      if (!b) return;
+      if (b.getAttribute("data-sb") === "close") return closeOverlay();
+      var url = ((document.getElementById("sbUrl") || {}).value || "").trim();
+      var key = ((document.getElementById("sbKey") || {}).value || "").trim();
+      var bucket = ((document.getElementById("sbBucket") || {}).value || "promixte").trim();
+      if (!/^https?:\/\//.test(url) || key.length < 20) {
+        document.getElementById("sbResult").textContent = "Adresse invalide (https://…) ou clé trop courte.";
+        return;
+      }
+      cloud.saveStorage(url, key, bucket).then(function () {
+        return cloud.testStorage();
+      }).then(function (d) {
+        var box2 = document.getElementById("sbResult");
+        if (!box2) return;
+        if (d && d.storage === "supabase") {
+          box2.textContent = "Stockage actif ✓ (" + (d.checks.table === "ok" ? "table OK" : d.checks.table) + ", bucket " + (d.checks.bucket === "ok" ? "OK" : d.checks.bucket) + "). L’application va se recharger.";
+          setTimeout(function () { location.reload(); }, 1500);
+        } else {
+          box2.textContent = "Échec : " + JSON.stringify((d && d.checks) || {}) .slice(0, 220);
+        }
+      }).catch(function (err) { document.getElementById("sbResult").textContent = "Erreur : " + err.message; });
+    });
   };
 
   cloud.sharePost = function (post) {

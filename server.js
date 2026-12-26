@@ -46,12 +46,23 @@ const SB_KEY = String(
 /* un jeton anon ne peut pas écrire : on le signale explicitement */
 const SB_IS_ANON = /anon/i.test(Object.keys(process.env).filter((k) => /^SUPABASE/i.test(k)).join(" ")) &&
   !process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_SERVICE_KEY && !process.env.SUPABASE_SECRET_KEY;
-const SB_BUCKET = process.env.SUPABASE_BUCKET || "promixte";
-const REMOTE = !!(SB_URL && SB_KEY);
-const SB_TABLE = SB_URL + "/rest/v1/promixte_state";
-const SB_PUBLIC = SB_URL + "/storage/v1/object/public/" + SB_BUCKET + "/";
+let SB_BUCKET = process.env.SUPABASE_BUCKET || "promixte";
+let REMOTE = !!(SB_URL && SB_KEY);
+let SB_TABLE = SB_URL + "/rest/v1/promixte_state";
+let SB_PUBLIC = SB_URL + "/storage/v1/object/public/" + SB_BUCKET + "/";
+let SB_SOURCE = REMOTE ? "env" : "none";
+let sbUrlLive = SB_URL;
+let sbKeyLive = SB_KEY;
+function sbRecompute(url, key, bucket) {
+  sbUrlLive = String(url || "").replace(/\/+$/, "");
+  sbKeyLive = String(key || "").trim();
+  if (bucket) SB_BUCKET = String(bucket).trim() || "promixte";
+  REMOTE = !!(sbUrlLive && sbKeyLive);
+  SB_TABLE = sbUrlLive + "/rest/v1/promixte_state";
+  SB_PUBLIC = sbUrlLive + "/storage/v1/object/public/" + SB_BUCKET + "/";
+}
 function sbHeaders(extra) {
-  return Object.assign({ apikey: SB_KEY, authorization: "Bearer " + SB_KEY }, extra || {});
+  return Object.assign({ apikey: sbKeyLive, authorization: "Bearer " + sbKeyLive }, extra || {});
 }
 const STRIPE_KEY = process.env.STRIPE_SECRET_KEY || "";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
@@ -170,6 +181,14 @@ function loadDb() {
   saveDb(fresh);
   return fresh;
 }
+/* à l'arrêt du service, on envoie la dernière version sans attendre */
+["SIGTERM", "SIGINT"].forEach((sig) => process.on(sig, async () => {
+  try {
+    if (REMOTE && db) { clearTimeout(sbPending); await sbPut(db); }
+  } catch (e) {}
+  process.exit(0);
+}));
+
 function saveDb(next) {
   db = next || db;
   saveLocal();
@@ -240,7 +259,31 @@ async function initStorage() {
     db = loadDb();
   }
 }
-const storageReady = initStorage();
+let storageReady = initStorage();
+
+/* Configure Supabase depuis l'application (le propriétaire saisit URL + clé une fois).
+   Les valeurs restent dans le navigateur du propriétaire et sont renvoyées à chaque requête. */
+function applySbConfig(url, key, bucket) {
+  sbRecompute(url, key, bucket);
+  SB_SOURCE = REMOTE ? "app" : "none";
+  try {
+    fs.writeFileSync(path.join(DATA_DIR, "supabase.json"), JSON.stringify({ url: sbUrlLive, key: sbKeyLive, bucket: SB_BUCKET }), { mode: 0o600 });
+  } catch (e) {}
+  storageReady = initStorage();
+  return storageReady;
+}
+
+(function restoreSbConfig() {
+  try {
+    const raw = fs.readFileSync(path.join(DATA_DIR, "supabase.json"), "utf8");
+    const c = JSON.parse(raw);
+    if (c && c.url && c.key) {
+      sbRecompute(c.url, c.key, c.bucket);
+      SB_SOURCE = "fichier";
+      console.log("[ProMixte] configuration Supabase restaurée depuis le disque");
+    }
+  } catch (e) {}
+})();
 
 /* ---------------- diffusion temps réel ---------------- */
 const clients = new Map();
@@ -388,14 +431,14 @@ function stateFor(meId) {
     stories: db.stories.filter((x) => !x.createdAt || now() - x.createdAt < 24 * 3600 * 1000),
     rideRequests: (db.rides || []).filter((r) => r.status !== "done").slice(-30).map((r) => ({
       id: r.id, from: r.from, to: r.to, phone: r.phone || "", note: r.note || "",
-      price: r.price || 0, status: r.status || "open", by: r.by,
+      price: r.price || 0, status: r.status || "open", by: r.by, lat: r.lat || null, lng: r.lng || null,
       byName: r.by && userById(r.by) ? userById(r.by).name : "",
       mine: r.by === meId, accepted: r.acceptedBy ? r.acceptedBy === meId : false,
       at: r.at
     })),
     shops: (db.shops || []).map((sh) => ({
       id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null,
-      type: sh.type || "boutique", phone: sh.phone || "",
+      type: sh.type || "boutique", phone: sh.phone || "", lat: sh.lat || null, lng: sh.lng || null,
       ownerId: sh.ownerId, owner: sh.ownerId && userById(sh.ownerId) ? userById(sh.ownerId).name : "",
       items: db.products.filter((x) => x.shopId === sh.id).length
     })),
@@ -579,7 +622,7 @@ function writeToFile(req, dest, max) {
   });
 }
 async function sbStore(localPath, name, type) {
-  const target = SB_URL + "/storage/v1/object/" + SB_BUCKET + "/" + name;
+  const target = sbUrlLive + "/storage/v1/object/" + SB_BUCKET + "/" + name;
   const res = await fetch(target, {
     method: "POST",
     headers: sbHeaders({ "content-type": type, "x-upsert": "true", "cache-control": "max-age=31536000" }),
@@ -743,7 +786,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "8.3.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.0.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -755,11 +798,12 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "8.3.0",
+      version: "9.0.0",
       storage: REMOTE ? "supabase" : "local",
+      configSource: SB_SOURCE,
       bucket: SB_BUCKET,
-      urlHost: SB_URL ? SB_URL.replace(/^https?:\/\//, "").split("/")[0] : null,
-      keyPresent: !!SB_KEY,
+      urlHost: REMOTE ? sbUrlLive.replace(/^https?:\/\//, "").split("/")[0] : null,
+      keyPresent: !!sbKeyLive,
       anonSuspected: SB_IS_ANON,
       env: present,
       checks: {}
@@ -770,7 +814,7 @@ async function handleApi(req, res, url) {
         out.checks.table = r.ok ? "ok" : ("erreur " + r.status + " " + (await r.text()).slice(0, 120));
       } catch (e) { out.checks.table = "injoignable : " + e.message; }
       try {
-        const r2 = await fetch(SB_URL + "/storage/v1/bucket/" + SB_BUCKET, { headers: sbHeaders() });
+        const r2 = await fetch(sbUrlLive + "/storage/v1/bucket/" + SB_BUCKET, { headers: sbHeaders() });
         out.checks.bucket = r2.ok ? "ok" : ("erreur " + r2.status + " " + (await r2.text()).slice(0, 120));
       } catch (e) { out.checks.bucket = "injoignable : " + e.message; }
       out.checks.lastStorageError = typeof sbLastError !== "undefined" ? sbLastError : null;
@@ -782,7 +826,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "8.3.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.0.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1215,11 +1259,15 @@ async function handleApi(req, res, url) {
     const from = clamp(body.from, 80).trim();
     const to = clamp(body.to, 80).trim();
     const phone = clamp(body.phone, 25).trim() || user.phone;
+    const shLat = Number(body.lat) || null;
+    const shLng = Number(body.lng) || null;
     const note = clamp(body.note, 200).trim();
     const price = Math.max(0, Math.round(Number(body.price) || 0));
     if (from.length < 2 || to.length < 2) return fail(res, 400, "Indique le départ et l'arrivée");
     db.rides = db.rides || [];
-    const ride = { id: uid("rd"), by: user.id, from, to, phone, note, price, status: "open", at: now() };
+    const lat = Number(body.lat) || null;
+    const lng = Number(body.lng) || null;
+    const ride = { id: uid("rd"), by: user.id, from, to, phone, note, price, lat, lng, status: "open", at: now() };
     db.rides.push(ride);
     saveDb(); broadcast();
     return json(res, 201, { ride: { id: ride.id } });
@@ -1246,7 +1294,9 @@ async function handleApi(req, res, url) {
     if (db.shops.some((x) => x.ownerId === user.id)) return fail(res, 409, "Tu as déjà une boutique");
     const type = ["boutique", "restaurant", "chauffeur"].indexOf(String(body.type || "")) > -1 ? String(body.type) : "boutique";
     const phone = clamp(body.phone, 25).trim() || user.phone;
-    const shop = { id: uid("sh"), ownerId: user.id, name, about, photo, type, phone, at: now() };
+    const shLat = Number(body.lat) || null;
+    const shLng = Number(body.lng) || null;
+    const shop = { id: uid("sh"), ownerId: user.id, name, about, photo, type, phone, lat: shLat, lng: shLng, at: now() };
     if (body.replace && db.shops.some((x) => x.ownerId === user.id)) {
       const old = db.shops.find((x) => x.ownerId === user.id);
       Object.assign(old, { name, about, photo, type, phone });
@@ -1512,6 +1562,11 @@ function createServer() {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://" + (req.headers.host || "localhost"));
     try {
+      const hUrl = req.headers["x-sb-url"];
+      const hKey = req.headers["x-sb-key"];
+      if (hUrl && hKey && !REMOTE) {
+        try { await applySbConfig(hUrl, hKey, req.headers["x-sb-bucket"]); } catch (e) {}
+      }
       await storageReady;
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
@@ -1621,7 +1676,7 @@ if (require.main === module) {
     console.log("Base : " + DB_PATH);
     console.log("Fichiers : " + UPLOAD_DIR);
     console.log("Envoi max : " + UPLOAD_MAX_MB + " Mo");
-    if (REMOTE) console.log("[ProMixte] Base et fichiers : Supabase (" + SB_URL + ", bucket " + SB_BUCKET + ")");
+    if (REMOTE) console.log("[ProMixte] Base et fichiers : Supabase (" + sbUrlLive + ", bucket " + SB_BUCKET + ")");
     if (!PERSISTENT) {
       console.log("[ProMixte] ATTENTION : stockage local. Sur Render, la base et les fichiers sont effacés à chaque redéploiement ou mise en veille. Montez un disque et définissez PROMIXTE_DATA_DIR (ex. /var/data).");
     } else {
