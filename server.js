@@ -72,7 +72,7 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || ("http://localhost:" + PORT)).repl
 const DEMO_CARD = /^(1|true|yes)$/i.test(process.env.PAYMENTS_DEMO || "");
 const CARD_ENABLED = (!!STRIPE_KEY || DEMO_CARD) && USD_RATE > 0;
 const CARD_DEMO = !STRIPE_KEY && DEMO_CARD;
-const UPLOAD_MAX = Number(process.env.PROMIXTE_UPLOAD_MAX || 120 * 1024 * 1024);
+const UPLOAD_MAX = Number(process.env.PROMIXTE_UPLOAD_MAX || 48 * 1024 * 1024);
 const UPLOAD_MAX_MB = Math.round(UPLOAD_MAX / (1024 * 1024));
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) {}
 try { fs.mkdirSync(path.dirname(DB_PATH), { recursive: true }); } catch (e) {}
@@ -805,7 +805,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.4.1", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.4.2", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -817,7 +817,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.4.1",
+      version: "9.4.2",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -853,7 +853,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.4.1",
+      ok: true, app: "promixte", users: db.users.length, version: "9.4.2",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -936,7 +936,9 @@ async function handleApi(req, res, url) {
   }
 
   if (p === "/api/register" && method === "POST") {
-    if (needsSetup()) return fail(res, 409, "La configuration administrateur n'est pas terminée");
+    /* le tout premier compte créé devient automatiquement administrateur :
+       plus de blocage "configuration administrateur non terminée". */
+    const firstAccount = needsSetup();
     const body = await readBody(req);
     const id = readIdentity(body);
     const err = identityError(id);
@@ -945,8 +947,12 @@ async function handleApi(req, res, url) {
     if (db.users.some((u) => digits(u.phone) === id.phone)) return fail(res, 409, "Ce numéro a déjà un compte");
     if (id.email && db.users.some((u) => u.email && u.email.toLowerCase() === id.email)) return fail(res, 409, "Cet e-mail a déjà un compte");
     const user = makeUser(Object.assign({}, id, {
-      role: "user", handle: uniqueHandle(id), hair: ["bun", "afro", "wrap", "cap", "short"][db.users.length % 5]
+      role: firstAccount ? "admin" : "user",
+      handle: uniqueHandle(id),
+      bio: firstAccount ? "Administrateur ProMixte" : "",
+      hair: ["bun", "afro", "wrap", "cap", "short"][db.users.length % 5]
     }));
+    if (firstAccount) delete db.setupToken;
     db.users.push(user);
     saveDb();
     const token = newSession(user.id);
@@ -1134,8 +1140,13 @@ async function handleApi(req, res, url) {
       try {
         url = await sbStore(localPath, name, type);
       } catch (e) {
+        /* jamais de repli silencieux : un fichier local disparaîtrait au redémarrage */
         console.error("[Supabase] envoi du fichier impossible : " + e.message);
-        url = "/uploads/" + name;
+        try { fs.unlinkSync(localPath); } catch (err) {}
+        const tooBig = /413|too large|EntityTooLarge|maximum allowed/i.test(e.message || "");
+        return fail(res, tooBig ? 413 : 502, tooBig
+          ? "Fichier trop lourd pour le stockage permanent (50 Mo maximum par fichier). Réduis la vidéo puis réessaie."
+          : "Le stockage permanent a refusé le fichier : " + String(e.message || "").slice(0, 120));
       }
     }
     return json(res, 201, {

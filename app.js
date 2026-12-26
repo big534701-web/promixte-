@@ -379,9 +379,119 @@
     });
   }
 
-  function handlePick(file) {
+
+  /* Réduction d'une vidéo trop lourde, directement sur le téléphone.
+     Objectif : rester sous la limite du stockage (50 Mo par fichier). */
+  function humanMo(b) { return (b / (1024 * 1024)).toFixed(1).replace(".0", "") + " Mo"; }
+
+  function compressVideo(file, targetBytes, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var v = document.createElement("video");
+      v.playsInline = true;
+      v.preload = "auto";
+      v.crossOrigin = "anonymous";
+      var src = URL.createObjectURL(file);
+      v.src = src;
+      var ac = null, finished = false;
+      function done(res, val) { if (finished) return; finished = true; try { URL.revokeObjectURL(src); } catch (e) {} try { if (ac) ac.close(); } catch (e) {} res(val); }
+      v.onerror = function () { done(reject, new Error("Format non lisible par ce navigateur")); };
+      v.onloadedmetadata = function () {
+        var w = v.videoWidth, h = v.videoHeight, dur = isFinite(v.duration) ? v.duration : 0;
+        if (!w || !h) return done(reject, new Error("Vidéo illisible"));
+        var scale = Math.min(1, 720 / Math.min(w, h));
+        var cw = Math.round(w * scale / 2) * 2, ch = Math.round(h * scale / 2) * 2;
+        var canvas = document.createElement("canvas");
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext("2d");
+        if (!ctx) return done(reject, new Error("Réduction impossible sur ce téléphone"));
+        var stream = canvas.captureStream(30);
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            ac = new AC();
+            var node = ac.createMediaElementSource(v);
+            var dest = ac.createMediaStreamDestination();
+            node.connect(dest); /* pas de sortie haut-parleur : silencieux mais capté */
+            dest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+          }
+        } catch (e) { ac = null; }
+        var bits = Math.max(400000, Math.min(2200000, Math.round((targetBytes * 8 / Math.max(1, dur)) * 0.8)));
+        var mime = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+          .filter(function (m) { return window.MediaRecorder && MediaRecorder.isTypeSupported(m); })[0];
+        if (!mime) return done(reject, new Error("Ce navigateur ne sait pas réduire la vidéo"));
+        var rec;
+        try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bits, audioBitsPerSecond: 96000 }); }
+        catch (e) { try { rec = new MediaRecorder(stream, { mimeType: mime }); } catch (e2) { return done(reject, e2); } }
+        var chunks = [];
+        rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = function () {
+          var blob = new Blob(chunks, { type: mime.split(";")[0] });
+          if (!blob.size) return done(reject, new Error("Réduction échouée (vidéo vide)"));
+          var ext = mime.indexOf("mp4") === 0 ? ".mp4" : ".webm";
+          var nm = String(file.name || "video").replace(/\.[^.]+$/, "") + ext;
+          done(resolve, new File([blob], nm, { type: blob.type }));
+        };
+        var running = true;
+        (function draw() {
+          if (!running) return;
+          if (!v.paused && !v.ended) { try { ctx.drawImage(v, 0, 0, cw, ch); } catch (e) {} }
+          if (onProgress && dur) onProgress(Math.min(99, Math.round((v.currentTime / dur) * 100)));
+          requestAnimationFrame(draw);
+        })();
+        v.onended = function () { running = false; try { rec.stop(); } catch (e) {} };
+        try { rec.start(1000); } catch (e) { running = false; return done(reject, e); }
+        v.currentTime = 0;
+        var playing = v.play();
+        if (playing && playing.catch) playing.catch(function () { running = false; try { rec.stop(); } catch (e) {} done(reject, new Error("Lecture bloquée : touchez l'écran puis réessayez")); });
+        setTimeout(function () { if (rec.state === "recording") { running = false; try { rec.stop(); } catch (e) {} } }, (dur + 8) * 1000);
+      };
+    });
+  }
+
+  function proposeShrink(file) {
+    var box = window.PM.overlay ? window.PM.overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Vidéo trop lourde</h3>' +
+      '<p class="pm-text">Cette vidéo fait <b>' + humanMo(file.size) + '</b>. Le stockage permanent accepte <b>50 Mo</b> par fichier. Je peux la réduire sur ton téléphone, sans la publier ailleurs.</p>' +
+      '<div id="shrinkBar" class="pm-text" style="font-weight:600"></div>' +
+      '<button class="pm-row" data-shrink="go">Réduire et continuer</button>' +
+      '<button class="pm-row pm-cancel" data-shrink="close">Annuler</button>'
+    ) : null;
+    if (!box) return;
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-shrink]") : null;
+      if (!b) return;
+      if (b.getAttribute("data-shrink") === "close") { if (window.PM.closeOverlay) window.PM.closeOverlay(); return; }
+      b.disabled = true;
+      b.textContent = "Réduction en cours…";
+      var label = document.getElementById("shrinkBar");
+      if (label) label.textContent = "Préparation… (cela peut prendre quelques minutes)";
+      compressVideo(file, 40 * 1024 * 1024, function (p) {
+        if (label) label.textContent = "Réduction : " + p + " %";
+      }).then(function (small) {
+        if (label) label.textContent = "Réduite à " + humanMo(small.size) + " ✓";
+        if (window.PM.closeOverlay) window.PM.closeOverlay();
+        toast("Vidéo réduite à " + humanMo(small.size));
+        openPick(small);
+      }).catch(function (err) {
+        b.disabled = false;
+        b.textContent = "Réessayer";
+        if (label) label.textContent = "Échec : " + (err && err.message ? err.message : "réduction impossible") + " — essaie une vidéo plus courte.";
+      });
+    });
+  }
+
+  function openPick(file) {
+    window.PM = window.PM || {};
+    if (typeof handlePick === "function") return handlePick(file, true);
+  }
+
+  function handlePick(file, forced) {
     if (!file) return;
-    if (file.size > PM.MAX_UPLOAD) return toast("Fichier trop lourd (" + Math.round(PM.MAX_UPLOAD / (1024 * 1024)) + " Mo maximum)");
+    if (file.size > PM.MAX_UPLOAD && !forced) {
+      if ((file.type || "").indexOf("video") === 0) return proposeShrink(file);
+      return toast("Fichier trop lourd (" + Math.round(PM.MAX_UPLOAD / (1024 * 1024)) + " Mo maximum)");
+    }
     if ((file.type || "").indexOf("video") === 0) {
       ui.pick = { url: URL.createObjectURL(file), type: "video", file: file, filter: "none", rotate: 0, start: 0, end: 0, duration: 0 };
       refreshPick();

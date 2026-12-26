@@ -466,6 +466,10 @@
     if (el) el.remove();
   }
 
+  PM.overlay = overlay;
+  PM.closeOverlay = closeOverlay;
+  cloud.overlay = overlay;
+  cloud.closeOverlay = closeOverlay;
   cloud.uploadFile = upload;
   cloud.sbConfig = sbConfig;
   cloud.sbSave = sbSave;

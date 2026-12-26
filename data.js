@@ -4,12 +4,12 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
-  PM.VERSION = "9.4.1";
+  PM.VERSION = "9.4.2";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };
   PM.$$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
-  PM.MAX_UPLOAD = 120 * 1024 * 1024;
+  PM.MAX_UPLOAD = 48 * 1024 * 1024;
   PM.hideSplash = function () {
     var el = document.getElementById("splash");
     if (!el) return;
