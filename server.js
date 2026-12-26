@@ -805,7 +805,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.4.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.4.1", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -817,7 +817,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.4.0",
+      version: "9.4.1",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -833,8 +833,16 @@ async function handleApi(req, res, url) {
         out.checks.table = r.ok ? "ok" : ("erreur " + r.status + " " + (await r.text()).slice(0, 120));
       } catch (e) { out.checks.table = "injoignable : " + e.message; }
       try {
-        const r2 = await fetch(sbUrlLive + "/storage/v1/bucket/" + SB_BUCKET, { headers: sbHeaders() });
-        out.checks.bucket = r2.ok ? "ok" : ("erreur " + r2.status + " " + (await r2.text()).slice(0, 120));
+        /* la liste des fichiers fonctionne avec une clé publique, contrairement à la fiche du bucket */
+        const r2 = await fetch(sbUrlLive + "/storage/v1/object/list/" + SB_BUCKET, {
+          method: "POST", headers: sbHeaders({ "content-type": "application/json" }),
+          body: JSON.stringify({ prefix: "", limit: 1 })
+        });
+        if (r2.ok) out.checks.bucket = "ok";
+        else {
+          const txt = await r2.text();
+          out.checks.bucket = /Bucket not found|NoSuchBucket/i.test(txt) ? "introuvable (à créer)" : ("erreur " + r2.status + " " + txt.slice(0, 90));
+        }
       } catch (e) { out.checks.bucket = "injoignable : " + e.message; }
       out.checks.lastStorageError = typeof sbLastError !== "undefined" ? sbLastError : null;
     } else {
@@ -845,7 +853,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.4.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.4.1",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
