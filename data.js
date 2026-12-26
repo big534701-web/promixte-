@@ -4,10 +4,12 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
+  PM.VERSION = "6.0.0";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };
   PM.$$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  PM.MAX_UPLOAD = 120 * 1024 * 1024;
   PM.FILTERS = {
     none: "none",
     clair: "brightness(1.08) contrast(1.05)",
@@ -288,161 +290,4 @@
     en: {
       "Accueil": "Home", "Vidéos": "Videos", "Publier": "Publish", "Appels": "Calls", "Profil": "Profile",
       "Parcours": "Tour", "Amis, vidéos, produits, groupes": "Friends, videos, products, groups",
-      "Marché": "Market", "Manger": "Food", "Défis": "Challenges", "Ma story": "My story",
-      "Messages": "Messages", "Notifications": "Notifications", "Groupes": "Groups", "Recherche": "Search",
-      "Live": "Live", "Photos": "Photos", "Story": "Story", "Services": "Services", "Compte": "Account",
-      "Défi": "Challenge", "Nourriture": "Food", "Localisation": "Location", "Vendre": "Sell",
-      "Commander": "Order", "Commandes": "Orders", "Tableau": "Dashboard", "Pages pro": "Pro pages",
-      "Publicité": "Advertising", "Patron": "Owner space", "Paramètres": "Settings", "Politique": "Policy",
-      "Aide": "Help", "À propos": "About", "Ajouter un autre compte": "Add another account",
-      "Se déconnecter": "Log out", "Supprimer le compte": "Delete account",
-      "Mon compte": "My account", "Modifier": "Edit", "Tableau de bord": "Dashboard",
-      "Passer en compte professionnel": "Switch to business account",
-      "Statistiques, pubs et bouton Contacter": "Insights, ads and Contact button",
-      "Naissance": "Birthday", "Téléphone": "Phone", "Ville": "City", "Publications": "Posts",
-      "Followers": "Followers", "Suivi": "Following", "J'aime": "Likes",
-      "Mes vidéos": "My videos", "Mes commandes": "My orders", "Mes ventes": "My sales",
-      "Commandes et ventes": "Orders and sales", "Gagné": "Earned", "Ventes": "Sales",
-      "Voir le Marché": "Browse the Market", "Vue d'ensemble": "Overview", "Personnes": "People",
-      "Contenus": "Content", "Exemple après 3 mois": "Example after 3 months", "Jour du lancement": "Launch day",
-      "Argent du patron": "Owner money", "Publicités": "Ads", "Repas (10 %)": "Meals (10 %)",
-      "Moto et taxi (10 %)": "Moto and taxi (10 %)", "Trafic des 14 derniers jours": "Traffic, last 14 days",
-      "Où vont les gens": "Where people go", "Inscrits": "Sign-ups", "En ligne": "Online",
-      "Aujourd'hui": "Today", "Cette semaine": "This week", "Hommes": "Men", "Femmes": "Women",
-      "Inscrits par commune": "Sign-ups by commune", "Pubs payées": "Paid ads", "Courses": "Rides",
-      "Ventes Marché": "Market sales", "Il y a 14 jours": "14 days ago",
-      "Interactions": "Interactions", "Partages": "Shares", "Mes activités": "My activity",
-      "Lives": "Lives", "Vues": "Views", "Toutes": "All", "Likes": "Likes", "Commentaires": "Comments",
-      "Nouveaux followers": "New followers", "Son": "Sound", "Vibration": "Vibration",
-      "Langue du menu": "Menu language", "Petit": "Small", "Normal": "Normal", "Grand": "Large",
-      "Modifier mon profil, mon numéro, ma date de naissance": "Edit my profile, number, birthday",
-      "Changer le mot de passe": "Change password", "Politique de confidentialité": "Privacy policy",
-      "Supprimer mon compte": "Delete my account", "Mot de passe": "Password",
-      "Texte": "Text", "Produit": "Product", "Groupe": "Group", "Plat": "Dish",
-      "Simuler un appel entrant": "Simulate an incoming call", "Appels récents": "Recent calls",
-      "Mes amis": "My friends", "Audio": "Audio", "Vidéo": "Video",
-      "Envoyer": "Send", "Enregistrées": "Saved", "Aimées": "Liked", "Abonnements": "Following",
-      "Pour toi": "For you", "Partager": "Share",
-      "Retour": "Back", "Fermer": "Close", "Annuler": "Cancel", "Confirmer": "Confirm",
-      "Publier la story": "Publish story", "Ajouter au panier": "Add to cart", "Panier": "Cart",
-      "Total": "Total", "Valider la commande": "Place order", "Payer à la livraison": "Pay on delivery",
-      "Demander une course": "Request a ride", "Prix estimé": "Estimated price",
-      "Choisir cette course": "Choose this ride", "Rejoindre": "Join", "Rejoint": "Joined",
-      "En direct": "Live", "Voir": "View", "Tout marquer comme lu": "Mark all as read",
-      "Écrire un message": "Write a message", "Créer une page pro": "Create a pro page",
-      "Lancer la campagne": "Launch campaign", "Budget": "Budget", "Titre": "Title",
-      "Description": "Description", "Nom": "Name", "Prix": "Price", "Catégorie": "Category",
-      "Enregistrer": "Save", "Publier maintenant": "Publish now", "Filtrer": "Filter", "Suivre": "Follow", "Ne plus suivre": "Unfollow", "Message": "Message", "En ligne": "Online", "Hors ligne": "Offline", "Appel manqué": "Missed call", "Reçu": "Received", "Émis": "Outgoing", "vidéo": "video", "Commandes et ventes": "Orders and sales", "Prêt en": "Ready in", "articles et plats en ligne": "items online", "articles": "items", "article(s)": "item(s)", "Panier vide": "Empty cart", "Sois le premier à commenter.": "Be the first to comment.",
-      "Aucun résultat": "No result", "Tout": "All", "Repas": "Meals", "Courses ": "Rides",
-      "Mes paiements": "My payments", "Livraison": "Delivery", "Retrait": "Pickup",
-      "Ce mois-ci": "This month", "Tous": "All", "Aujourd'hui ": "Today"
-    },
-    sw: {
-      "Accueil": "Nyumbani", "Vidéos": "Video", "Publier": "Chapisha", "Appels": "Simu", "Profil": "Wasifu",
-      "Parcours": "Ziara", "Marché": "Soko", "Manger": "Chakula", "Moto": "Pikipiki", "Défis": "Mashindano",
-      "Messages": "Ujumbe", "Notifications": "Arifa", "Groupes": "Vikundi", "Recherche": "Tafuta",
-      "Live": "Moja kwa moja", "Photos": "Picha", "Story": "Hadithi", "Services": "Huduma", "Compte": "Akaunti",
-      "Localisation": "Mahali", "Vendre": "Uza", "Commander": "Agiza", "Commandes": "Maagizo",
-      "Tableau": "Dashibodi", "Publicité": "Matangazo", "Paramètres": "Mipangilio", "Aide": "Msaada",
-      "À propos": "Kuhusu", "Se déconnecter": "Toka", "Mon compte": "Akaunti yangu", "Modifier": "Badilisha",
-      "Tableau de bord": "Dashibodi", "Naissance": "Kuzaliwa", "Téléphone": "Simu", "Ville": "Mji",
-      "Publications": "Machapisho", "Followers": "Wafuasi", "Suivi": "Unafuatilia", "J'aime": "Napenda",
-      "Mes vidéos": "Video zangu", "Mes commandes": "Maagizo yangu", "Mes ventes": "Mauzo yangu",
-      "Ventes": "Mauzo", "Vue d'ensemble": "Muhtasari", "Personnes": "Watu", "Contenus": "Maudhui",
-      "Argent du patron": "Pesa ya mmiliki", "Aujourd'hui": "Leo", "Cette semaine": "Wiki hii",
-      "Hommes": "Wanaume", "Femmes": "Wanawake", "Inscrits": "Waliojiandikisha", "En ligne": "Mtandaoni",
-      "Toutes": "Zote", "Likes": "Napenda", "Commentaires": "Maoni", "Envoyer": "Tuma", "Partager": "Shiriki",
-      "Retour": "Rudi", "Fermer": "Funga", "Annuler": "Ghairi", "Confirmer": "Thibitisha", "Panier": "Kikapu",
-      "Total": "Jumla", "Nom": "Jina", "Prix": "Bei", "Enregistrer": "Hifadhi", "Audio": "Sauti", "Vidéo": "Video"
-    },
-    ln: {
-      "Accueil": "Ndako", "Vidéos": "Bavideo", "Publier": "Bimisa", "Appels": "Babengi", "Profil": "Profil",
-      "Parcours": "Mobembo", "Marché": "Zando", "Manger": "Biléi", "Moto": "Moto", "Défis": "Makambo",
-      "Messages": "Nsango", "Notifications": "Basango", "Groupes": "Bikópo", "Recherche": "Koluka",
-      "Photos": "Bafɔtɔ", "Services": "Misala", "Compte": "Konte", "Vendre": "Tɛ́kɛ", "Commandes": "Mabonza",
-      "Paramètres": "Mibeko", "Aide": "Lisalisi", "Se déconnecter": "Kobima", "Mon compte": "Konte na ngai",
-      "Modifier": "Kobongisa", "Naissance": "Mbotama", "Téléphone": "Telefone", "Ville": "Engumba",
-      "Publications": "Makomi", "Followers": "Balandi", "J'aime": "Nalingi", "Mes vidéos": "Bavideo na ngai",
-      "Ventes": "Matɛ́kɛ", "Personnes": "Bato", "Aujourd'hui": "Lelo", "Hommes": "Mibali", "Femmes": "Basí",
-      "En ligne": "Na nzela", "Toutes": "Nyonso", "Envoyer": "Tinda", "Partager": "Kabola", "Retour": "Kozonga",
-      "Fermer": "Kokanga", "Annuler": "Kotika", "Panier": "Kikapu", "Total": "Nyonso", "Nom": "Nkombo", "Prix": "Ntalo"
-    }
-  };
-
-  function L(text) {
-    var lang = db.settings.lang;
-    if (!lang || lang === "fr") return text;
-    var d = DICT[lang];
-    if (!d) return text;
-    return d[text] !== undefined ? d[text] : text;
-  }
-
-  function applyLanguage(root) {
-    if (!db.settings.lang || db.settings.lang === "fr") return;
-    var dict = DICT[db.settings.lang];
-    if (!dict) return;
-    root = root || document.body;
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    var nodes = [], n;
-    while ((n = walker.nextNode())) nodes.push(n);
-    nodes.forEach(function (node) {
-      var raw = node.nodeValue, key = raw.trim();
-      if (!key || !dict[key]) return;
-      if (node.parentNode && /^(SCRIPT|STYLE)$/.test(node.parentNode.nodeName)) return;
-      node.nodeValue = raw.replace(key, dict[key]);
-    });
-    PM.$$("[placeholder]", root).forEach(function (el) {
-      var key = el.getAttribute("placeholder");
-      if (dict[key]) el.setAttribute("placeholder", dict[key]);
-    });
-  }
-
-  /* ---------------- accès données ---------------- */
-  function person(id) {
-    if (id === "me" || (db.me && id === db.me.id)) return db.me;
-    for (var i = 0; i < db.people.length; i++) if (db.people[i].id === id) return db.people[i];
-    return { id: id, name: "Compte", handle: "compte", commune: "" };
-  }
-  function isLiked(id) { return db.likes.indexOf(id) > -1; }
-  function isSaved(id) { return db.saves.indexOf(id) > -1; }
-  function isFollowing(id) { return db.follows.indexOf(id) > -1; }
-  function postById(id) {
-    var all = db.posts.concat(db.reels);
-    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
-    return null;
-  }
-  function likeCount(p) { return p.likes + (isLiked(p.id) ? 1 : 0); }
-  function unreadTotal() {
-    return Object.keys(db.threads).reduce(function (s, k) { return s + (db.threads[k].unread || 0); }, 0);
-  }
-  function cartTotal() {
-    return db.cart.reduce(function (s, l) { return s + l.price * l.qty; }, 0);
-  }
-  function salesTotal() {
-    var list = Array.isArray(db.sales) ? db.sales : db.orders.filter(function (o) { return o.seller === "me" || o.seller === db.me.name; });
-    return list.reduce(function (s, o) { return s + o.amount; }, 0);
-  }
-
-  /* ---------------- exports ---------------- */
-  PM.db = db;
-  PM.ui = ui;
-  PM.save = save;
-  PM.resetDb = resetDb;
-  PM.L = L;
-  PM.applyLanguage = applyLanguage;
-  PM.person = person;
-  PM.isLiked = isLiked;
-  PM.isSaved = isSaved;
-  PM.isFollowing = isFollowing;
-  PM.postById = postById;
-  PM.likeCount = likeCount;
-  PM.unreadTotal = unreadTotal;
-  PM.cartTotal = cartTotal;
-  PM.salesTotal = salesTotal;
-  PM.SEED = SEED;
-  PM.DICT = DICT;
-  PM.storyById = function (id) {
-    for (var i = 0; i < db.stories.length; i++) if (db.stories[i].id === id) return db.stories[i];
-    return null;
-  };
-})();
+      "Marché": "Market", "Manger": "Food", "Défis": "Challen
