@@ -1,29 +1,32 @@
-/* ProMixte — service worker : coquille hors ligne, réseau d'abord pour les pages. */
-const CACHE = "promixte-v3";
-const ASSETS = [
-  "/", "/styles.css", "/data.js", "/screens.js", "/cloud.js", "/app.js", "/rtc.js",
-  "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"
-];
-self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+const CACHE = "promixte-v6";
+const ASSETS = ["/", "/styles.css?v=6", "/data.js?v=6", "/screens.js?v=6", "/cloud.js?v=6", "/app.js?v=6", "/rtc.js?v=6", "/manifest.webmanifest", "/icon-192.png"];
+
+self.addEventListener("install", function (event) {
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).catch(function () {}));
 });
-self.addEventListener("activate", (event) => {
+
+self.addEventListener("activate", function (event) {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.clients.claim(); })
   );
 });
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== "GET") return;
+
+self.addEventListener("fetch", function (event) {
+  var req = event.request;
+  if (req.method !== "GET") return;
+  var url = new URL(req.url);
+  if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/")) return;
-  if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(() => caches.match("/")));
-    return;
-  }
-  event.respondWith(caches.match(event.request).then((hit) => hit || fetch(event.request).then((res) => {
-    const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
-    return res;
-  }).catch(() => hit)));
+  event.respondWith(
+    fetch(req).then(function (res) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) { return hit || caches.match("/"); });
+    })
+  );
 });
