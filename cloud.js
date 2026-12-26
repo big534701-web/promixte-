@@ -27,8 +27,21 @@
   }
 
   var SB_KEY_LOCAL = "promixte.sb";
-  function sbConfig() {
+  /* projet Supabase officiel de ProMixte — la clé "publishable" est publique par nature,
+     elle est donc sans danger dans le code du site. */
+  var DEFAULT_SB = {
+    url: "https://viktdgiummoiwrkrhjbj.supabase.co",
+    key: "sb_publishable_IwtForx2zueEWQlQEEuHSg_SjOrmlve",
+    bucket: "promixte"
+  };
+  var BROKEN_SB = /uiantfzcsofduwbgvpwd/i;
+  function sbStored() {
     try { return JSON.parse(window.localStorage.getItem(SB_KEY_LOCAL) || "null"); } catch (e) { return null; }
+  }
+  function sbConfig() {
+    var c = sbStored();
+    if (c && c.url && c.key && !BROKEN_SB.test(c.url)) return c;
+    return DEFAULT_SB;
   }
   function sbSave(cfg) {
     try {
