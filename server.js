@@ -806,7 +806,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.6.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.6.1", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -818,7 +818,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.6.0",
+      version: "9.6.1",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -861,7 +861,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.6.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.6.1",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1701,42 +1701,67 @@ function countryLabel(code, fallback) {
   return fallback || "";
 }
 
+function cleanCity(v) {
+  return String(v || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+}
+
 async function reverseGeo(lat, lon) {
   const key = Number(lat).toFixed(4) + "," + Number(lon).toFixed(4);
   if (geoCache.has(key)) return geoCache.get(key);
   let out = null;
 
-  /* 1) service de géocodage ville (précis au niveau de la ville réelle) */
+  /* 1) Photon (OpenStreetMap) : donne la ville réelle, pas la province */
   try {
-    const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=fr", {
-      headers: { accept: "application/json", "user-agent": "ProMixte/9.6" }
+    const r = await fetch("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lon + "&lang=fr", {
+      headers: { accept: "application/json", "user-agent": "ProMixte/9.6 (+https://promixte.onrender.com)" }
     });
     if (r.ok) {
       const d = await r.json();
-      const city = String(d.city || d.locality || d.principalSubdivision || "").trim();
-      const cc = String(d.countryCode || "").toUpperCase();
-      const country = countryLabel(cc, d.countryName);
+      const f = (d.features || [])[0] || {};
+      const p = f.properties || {};
+      const city = cleanCity(p.city || p.town || p.village || p.county || p.district || "");
+      const cc = String(p.countrycode || "").toUpperCase();
+      const country = countryLabel(cc, p.country);
       if (city) out = {
-        city, region: String(d.principalSubdivision || ""), country, countryCode: cc,
-        label: [city, country].filter(Boolean).join(", "), source: "bigdatacloud"
+        city, region: cleanCity(p.state || ""), country, countryCode: cc,
+        label: [city, country].filter(Boolean).join(", "), source: "photon"
       };
     }
   } catch (e) {}
 
-  /* 2) repli OpenStreetMap */
+  /* 2) BigDataCloud */
   if (!out) {
     try {
-      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=13&accept-language=fr&lat=" + lat + "&lon=" + lon, {
+      const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=fr", {
+        headers: { accept: "application/json" }
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const city = cleanCity(d.city || d.locality || d.principalSubdivision || "");
+        const cc = String(d.countryCode || "").toUpperCase();
+        const country = countryLabel(cc, d.countryName);
+        if (city) out = {
+          city, region: cleanCity(d.principalSubdivision || ""), country, countryCode: cc,
+          label: [city, country].filter(Boolean).join(", "), source: "bigdatacloud"
+        };
+      }
+    } catch (e) {}
+  }
+
+  /* 3) Nominatim */
+  if (!out) {
+    try {
+      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=fr&lat=" + lat + "&lon=" + lon, {
         headers: { "user-agent": "ProMixte/9.6 (+https://promixte.onrender.com)", accept: "application/json" }
       });
       if (r.ok) {
         const d = await r.json();
         const a = d.address || {};
-        const city = String(a.city || a.town || a.village || a.municipality || a.city_district || a.state || "").trim();
+        const city = cleanCity(a.city || a.town || a.village || a.municipality || a.city_district || a.state || "");
         const cc = String(a.country_code || "").toUpperCase();
         const country = countryLabel(cc, a.country);
         out = {
-          city, region: String(a.state || ""), country, countryCode: cc,
+          city, region: cleanCity(a.state || ""), country, countryCode: cc,
           label: [city, country].filter(Boolean).join(", "), source: "osm"
         };
       }
