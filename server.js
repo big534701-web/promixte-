@@ -594,15 +594,13 @@ function readIdentity(body) {
     password: String(body.password || "")
   };
 }
+/* Inscription volontairement courte : prénom, nom, téléphone, mot de passe.
+   L'e-mail et les détails d'adresse sont facultatifs (complétés plus tard dans le profil). */
 function identityError(id, admin) {
   if (id.firstName.length < 2) return "Le prénom est requis";
   if (id.lastName.length < 2) return "Le nom est requis";
   if (id.phone.length < 8) return "Numéro de téléphone invalide";
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id.email)) return "E-mail invalide";
-  if (!id.city) return "La ville est requise";
-  if (!id.commune) return "La commune est requise";
-  if (!id.address) return "L'adresse est requise";
-  if (!id.birth) return "La date de naissance est requise";
+  if (id.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id.email)) return "E-mail invalide";
   if (!id.password) return "Mot de passe requis";
   if (!admin && id.password.length < 6) return "Mot de passe : 6 caractères minimum";
   return null;
@@ -662,11 +660,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "7.0.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "7.1.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "7.0.0",
+      ok: true, app: "promixte", users: db.users.length, version: "7.1.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -735,7 +733,7 @@ async function handleApi(req, res, url) {
     if (err) return fail(res, 400, err);
     if (body.passwordConfirm !== undefined && String(body.passwordConfirm) !== id.password) return fail(res, 400, "Les deux mots de passe ne correspondent pas");
     if (db.users.some((u) => digits(u.phone) === id.phone)) return fail(res, 409, "Ce numéro a déjà un compte");
-    if (db.users.some((u) => u.email && u.email.toLowerCase() === id.email)) return fail(res, 409, "Cet e-mail a déjà un compte");
+    if (id.email && db.users.some((u) => u.email && u.email.toLowerCase() === id.email)) return fail(res, 409, "Cet e-mail a déjà un compte");
     const user = makeUser(Object.assign({}, id, {
       role: "admin", handle: uniqueHandle(id), bio: "Administrateur ProMixte"
     }));
@@ -756,7 +754,7 @@ async function handleApi(req, res, url) {
     if (err) return fail(res, 400, err);
     if (body.passwordConfirm !== undefined && String(body.passwordConfirm) !== id.password) return fail(res, 400, "Les deux mots de passe ne correspondent pas");
     if (db.users.some((u) => digits(u.phone) === id.phone)) return fail(res, 409, "Ce numéro a déjà un compte");
-    if (db.users.some((u) => u.email && u.email.toLowerCase() === id.email)) return fail(res, 409, "Cet e-mail a déjà un compte");
+    if (id.email && db.users.some((u) => u.email && u.email.toLowerCase() === id.email)) return fail(res, 409, "Cet e-mail a déjà un compte");
     const user = makeUser(Object.assign({}, id, {
       role: "user", handle: uniqueHandle(id), hair: ["bun", "afro", "wrap", "cap", "short"][db.users.length % 5]
     }));

@@ -146,17 +146,51 @@
   }
 
   /* ---------------- écran de connexion ---------------- */
+  var LOGO_SVG = '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">' +
+    '<circle cx="24" cy="24" r="9.5" fill="currentColor"/>' +
+    '<circle cx="41" cy="24" r="9.5" fill="currentColor" opacity=".45"/>' +
+    '<circle cx="24" cy="41" r="9.5" fill="currentColor" opacity=".45"/>' +
+    '<circle cx="41" cy="41" r="9.5" fill="currentColor"/></svg>';
+
   function field(id, label, type, extra) {
-    return '<div class="field"><label>' + label + '</label><input id="' + id + '" type="' + (type || "text") + '" ' + (extra || "") + '></div>';
+    return '<div class="field"><label for="' + id + '">' + label + '</label>' +
+      '<input id="' + id + '" type="' + (type || "text") + '" ' + (extra || "") + "></div>";
   }
 
-  function authBox(html) {
-    var box = document.createElement("div");
-    box.className = "layer center";
-    box.id = "authLayer";
-    box.innerHTML = html;
-    document.getElementById("layers").appendChild(box);
+  function showPassToggle(ids) {
+    var box = document.createElement("label");
+    box.className = "auth-show";
+    var cb = document.createElement("input");
+    cb.type = "checkbox";
+    var span = document.createElement("span");
+    span.textContent = "Afficher les mots de passe";
+    box.appendChild(cb);
+    box.appendChild(span);
+    cb.onchange = function () {
+      ids.forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.type = cb.checked ? "text" : "password";
+      });
+    };
     return box;
+  }
+
+  /* Écran plein, une seule colonne : lisible sur tous les téléphones. */
+  function authBox(inner) {
+    var old = document.getElementById("authLayer");
+    if (old) old.remove();
+    var box = document.createElement("div");
+    box.className = "auth-page";
+    box.id = "authLayer";
+    box.innerHTML = '<div class="auth-card">' + inner + "</div>";
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function authHead(sub) {
+    return '<div class="auth-logo">' + LOGO_SVG + "</div>" +
+      "<h1>ProMixte</h1>" +
+      '<p class="auth-sub">' + sub + "</p>";
   }
 
   function finishAuth(data, message) {
@@ -174,28 +208,25 @@
     toast(message);
   }
 
-  function openSetup(requireKey) {
+  function openSetup() {
     var box = authBox(
-      '<div class="modal" style="max-height:92dvh;overflow:auto">' +
-        '<h3 style="margin-bottom:4px">Configuration administrateur <span class="tiny muted">v' + PM.VERSION + '</span></h3>' +
-        '<p style="margin-bottom:12px">Premier démarrage : crée le compte administrateur avec ton identité complète. Ce compte ne peut pas être supprimé depuis l’application.</p>' +
-        '<div id="setupFields">' +
-          field("stFirst", "Prénom", "text", 'autocomplete="given-name"') +
-          field("stLast", "Nom", "text", 'autocomplete="family-name"') +
-          field("stPhone", "Téléphone", "tel", 'inputmode="tel" autocomplete="tel"') +
-          field("stEmail", "E-mail", "email", 'autocomplete="email"') +
-          field("stCity", "Ville", "text", 'value="Kinshasa"') +
-          field("stCommune", "Commune", "text") +
-          field("stAddress", "Adresse", "text", 'autocomplete="street-address"') +
-          field("stBirth", "Date de naissance", "date") +
-          field("stPass", "Mot de passe (libre, même court)", "password", 'autocomplete="new-password"') +
-          field("stPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"') +
-        "</div>" +
-        '<div id="authError" class="tiny" style="color:#c0281c;min-height:16px;margin-bottom:8px"></div>' +
-        '<button type="button" class="btn primary block" id="authSubmit">Créer le compte administrateur</button>' +
-        '<button type="button" class="btn ghost block" id="setupRestore" style="margin-top:8px">Restaurer une sauvegarde</button>' +
-      "</div>"
+      authHead("Première installation : crée le compte administrateur. Il ne peut pas être supprimé depuis l’application.") +
+      '<div id="authFields">' +
+        field("stFirst", "Prénom", "text", 'autocomplete="given-name"') +
+        field("stLast", "Nom", "text", 'autocomplete="family-name"') +
+        field("stPhone", "Téléphone", "tel", 'inputmode="tel" autocomplete="tel"') +
+        field("stEmail", "E-mail (facultatif)", "email", 'autocomplete="email"') +
+        field("stPass", "Mot de passe (ce que tu veux)", "password", 'autocomplete="new-password"') +
+        field("stPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"') +
+      "</div>" +
+      '<div id="authError" class="auth-error"></div>' +
+      '<button type="button" class="btn primary block" id="authSubmit">Créer mon compte administrateur</button>' +
+      '<button type="button" class="btn ghost block" id="setupRestore" style="margin-top:10px">Restaurer une sauvegarde</button>'
     );
+
+    var fields = $("#authFields");
+    fields.appendChild(showPassToggle(["stPass", "stPass2"]));
+
     var submit = $("#authSubmit"), errBox = $("#authError");
     var restoreBtn = $("#setupRestore");
     if (restoreBtn) restoreBtn.onclick = function () {
@@ -225,15 +256,11 @@
         lastName: ($("#stLast") || {}).value || "",
         phone: ($("#stPhone") || {}).value || "",
         email: ($("#stEmail") || {}).value || "",
-        city: ($("#stCity") || {}).value || "",
-        commune: ($("#stCommune") || {}).value || "",
-        address: ($("#stAddress") || {}).value || "",
-        birth: ($("#stBirth") || {}).value || "",
         password: ($("#stPass") || {}).value || "",
         passwordConfirm: ($("#stPass2") || {}).value || ""
       };
       errBox.textContent = "";
-      if (!payload.password) { errBox.textContent = "Mot de passe requis"; return; }
+      if (!payload.password) { errBox.textContent = "Choisis un mot de passe"; return; }
       if (payload.password !== payload.passwordConfirm) { errBox.textContent = "Les deux mots de passe ne correspondent pas"; return; }
       submit.disabled = true;
       submit.textContent = "Création…";
@@ -242,27 +269,25 @@
       }).catch(function (err) {
         errBox.textContent = err.message;
         submit.disabled = false;
-        submit.textContent = "Créer le compte administrateur";
+        submit.textContent = "Créer mon compte administrateur";
       });
     }
-    submit.addEventListener("click", run);
+
+    submit.onclick = run;
     box.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    setTimeout(function () { var el = $("#stFirst"); if (el) el.focus(); }, 60);
   }
 
   function openAuth(mode) {
     var box = authBox(
-      '<div class="modal" style="max-height:92dvh;overflow:auto">' +
-        '<div style="width:56px;height:56px;border-radius:18px;overflow:hidden;margin-bottom:10px">' + PM.art("dance", 1, 100, 100) + "</div>" +
-        '<h3 style="margin-bottom:4px">ProMixte</h3>' +
-        '<p style="margin-bottom:14px">Connecte-toi ou crée ton compte avec ton identité.</p>' +
-        '<div class="chips" style="padding:0 0 12px">' +
-          '<button type="button" class="chip active" id="tabLogin">Connexion</button>' +
-          '<button type="button" class="chip" id="tabRegister">Créer un compte</button>' +
-        "</div>" +
-        '<div id="authFields"></div>' +
-        '<div id="authError" class="tiny" style="color:#c0281c;min-height:16px;margin-bottom:8px"></div>' +
-        '<button type="button" class="btn primary block" id="authSubmit">Entrer</button>' +
-      "</div>"
+      authHead("Connecte-toi, ou crée ton compte en 20 secondes.") +
+      '<div class="auth-tabs">' +
+        '<button type="button" class="auth-tab active" id="tabLogin">Connexion</button>' +
+        '<button type="button" class="auth-tab" id="tabRegister">Créer un compte</button>' +
+      "</div>" +
+      '<div id="authFields"></div>' +
+      '<div id="authError" class="auth-error"></div>' +
+      '<button type="button" class="btn primary block" id="authSubmit">Entrer</button>'
     );
 
     var current = mode || "login";
@@ -271,16 +296,18 @@
 
     function draw() {
       errBox.textContent = "";
+      fields.innerHTML = "";
       if (current === "login") {
         tabLogin.classList.add("active"); tabRegister.classList.remove("active");
         submit.textContent = "Entrer";
         fields.innerHTML =
           field("authLogin", "Téléphone ou e-mail", "text", 'autocomplete="username"') +
           field("authPass", "Mot de passe", "password", 'autocomplete="current-password"');
+        fields.appendChild(showPassToggle(["authPass"]));
         var saved = "";
         try { saved = window.localStorage.getItem("promixte.lastLogin") || ""; } catch (e) {}
         if (saved) $("#authLogin").value = saved;
-        setTimeout(function () { var el = $("#authLogin"); if (el) el.focus(); }, 30);
+        setTimeout(function () { var el = $("#authLogin"); if (el) el.focus(); }, 40);
       } else {
         tabRegister.classList.add("active"); tabLogin.classList.remove("active");
         submit.textContent = "Créer mon compte";
@@ -288,13 +315,11 @@
           field("authFirst", "Prénom", "text", 'autocomplete="given-name"') +
           field("authLast", "Nom", "text", 'autocomplete="family-name"') +
           field("authPhone", "Téléphone", "tel", 'inputmode="tel" autocomplete="tel"') +
-          field("authEmail", "E-mail", "email", 'autocomplete="email"') +
-          field("authCity", "Ville", "text", 'value="Kinshasa"') +
-          field("authCommune", "Commune", "text") +
-          field("authAddress", "Adresse", "text", 'autocomplete="street-address"') +
-          field("authBirth", "Date de naissance", "date") +
+          field("authEmail", "E-mail (facultatif)", "email", 'autocomplete="email"') +
           field("authPass", "Mot de passe (6 caractères minimum)", "password", 'autocomplete="new-password"') +
-          field("authPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"');
+          field("authPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"') +
+          '<p class="auth-hint">Tu pourras ajouter ta ville, ta commune et ta photo après l’inscription.</p>';
+        fields.appendChild(showPassToggle(["authPass", "authPass2"]));
       }
     }
 
@@ -305,22 +330,20 @@
     }
 
     function submitForm() {
-      var login = ($("#authLogin") || {}).value || "";
       var pass = ($("#authPass") || {}).value || "";
-      var payload = { password: pass };
       var pass2 = ($("#authPass2") || {}).value || "";
+      var payload = { password: pass };
       var path = "/login";
+      var login = "";
       if (current === "login") {
+        login = ($("#authLogin") || {}).value || "";
+        if (!login) { errBox.textContent = "Entre ton téléphone ou ton e-mail"; return; }
         payload.login = login;
       } else {
         payload.firstName = ($("#authFirst") || {}).value || "";
         payload.lastName = ($("#authLast") || {}).value || "";
         payload.phone = ($("#authPhone") || {}).value || "";
         payload.email = ($("#authEmail") || {}).value || "";
-        payload.city = ($("#authCity") || {}).value || "";
-        payload.commune = ($("#authCommune") || {}).value || "";
-        payload.address = ($("#authAddress") || {}).value || "";
-        payload.birth = ($("#authBirth") || {}).value || "";
         payload.passwordConfirm = pass2;
         path = "/register";
         login = payload.phone;
@@ -340,9 +363,9 @@
       });
     }
 
-    tabLogin.addEventListener("click", function () { current = "login"; draw(); });
-    tabRegister.addEventListener("click", function () { current = "register"; draw(); });
-    submit.addEventListener("click", submitForm);
+    tabLogin.onclick = function () { current = "login"; draw(); };
+    tabRegister.onclick = function () { current = "register"; draw(); };
+    submit.onclick = submitForm;
     box.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); submitForm(); } });
     draw();
   }

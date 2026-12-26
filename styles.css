@@ -578,3 +578,22 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .brand{display:flex;align-items:center;gap:9px}
 .brand-logo{width:26px;height:26px;color:#fff;display:block;flex:0 0 auto}
 .brand-text{font-weight:800;font-size:1.02rem;letter-spacing:.01em;color:#fff}
+
+/* ---------- connexion / inscription : plein écran, une seule colonne ---------- */
+.auth-page{position:fixed;inset:0;z-index:400;background:#fff;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;justify-content:center;padding:24px 16px calc(28px + env(safe-area-inset-bottom))}
+.auth-card{width:100%;max-width:440px;display:flex;flex-direction:column}
+.auth-logo{width:60px;height:60px;border-radius:18px;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;padding:13px;margin-bottom:14px;box-sizing:border-box}
+.auth-card h1{margin:0;font-size:1.42rem;line-height:1.2;color:var(--ink)}
+.auth-sub{margin:8px 0 20px;color:#5a6685;font-size:.86rem;line-height:1.45}
+.auth-card .field{margin:0 0 14px}
+.auth-card .field label{display:block;font-size:.76rem;font-weight:700;color:#3d4a68;margin-bottom:7px}
+.auth-card .field input{width:100%;height:52px;font-size:1rem;padding:0 14px;border-radius:14px;border:1px solid #dbe1ef;background:#f7f9ff;box-sizing:border-box}
+.auth-card .field input:focus{outline:2px solid rgba(30,59,240,.35);border-color:var(--blue);background:#fff}
+.auth-card .btn.block{height:52px;font-size:1rem;border-radius:14px;width:100%}
+.auth-tabs{display:flex;gap:8px;margin-bottom:18px}
+.auth-tab{flex:1;height:44px;border-radius:12px;border:1px solid #dbe1ef;background:#f4f6fc;color:#3d4a68;font-weight:700;font-size:.88rem}
+.auth-tab.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.auth-error{color:#c0281c;font-size:.8rem;min-height:18px;margin:2px 0 10px}
+.auth-hint{font-size:.76rem;color:#6b7691;margin:2px 0 12px;line-height:1.4}
+.auth-show{display:flex;align-items:center;gap:9px;font-size:.82rem;color:#3d4a68;margin:2px 0 16px;cursor:pointer}
+.auth-show input{width:20px;height:20px;accent-color:var(--blue)}
