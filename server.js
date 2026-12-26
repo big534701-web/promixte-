@@ -806,7 +806,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.6.1", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.6.2", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -818,7 +818,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.6.1",
+      version: "9.6.2",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -852,6 +852,31 @@ async function handleApi(req, res, url) {
     return json(res, 200, out);
   }
 
+  if (p === "/api/geo/debug" && method === "GET") {
+    const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
+    const out = {};
+    async function probe(name, fn) {
+      const t0 = Date.now();
+      try { const v = await fn(); out[name] = { ok: true, ms: Date.now() - t0, value: v }; }
+      catch (e) { out[name] = { ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }; }
+    }
+    await Promise.all([
+      probe("photon", async () => {
+        const r = await fetch("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lon + "&lang=fr", { headers: { accept: "application/json", "user-agent": "ProMixte/9.6" } });
+        return { status: r.status, body: (await r.text()).slice(0, 180) };
+      }),
+      probe("bigdatacloud", async () => {
+        const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=fr", { headers: { accept: "application/json" } });
+        return { status: r.status, body: (await r.text()).slice(0, 180) };
+      }),
+      probe("osm", async () => {
+        const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=" + lat + "&lon=" + lon, { headers: { "user-agent": "ProMixte/9.6" } });
+        return { status: r.status, body: (await r.text()).slice(0, 120) };
+      })
+    ]);
+    return json(res, 200, out);
+  }
+
   if (p === "/api/geo/reverse" && method === "GET") {
     const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return fail(res, 400, "Coordonnées invalides");
@@ -861,7 +886,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.6.1",
+      ok: true, app: "promixte", users: db.users.length, version: "9.6.2",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
