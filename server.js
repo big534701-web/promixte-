@@ -806,7 +806,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.5.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.5.1", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -818,7 +818,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.5.0",
+      version: "9.5.1",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -852,25 +852,6 @@ async function handleApi(req, res, url) {
     return json(res, 200, out);
   }
 
-  if (p === "/api/location" && method === "POST") {
-    const body = await readBody(req);
-    const lat = Number(body.lat), lng = Number(body.lng);
-    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-      return fail(res, 400, "Position invalide");
-    }
-    let g = null;
-    try { g = await reverseGeo(lat, lng); } catch (e) { g = null; }
-    user.geo = { lat, lng, at: now() };
-    if (g && g.city) user.city = clamp(g.city, 40);
-    if (g && g.country) user.country = clamp(g.country, 40);
-    if (g && g.label) user.place = clamp(g.label, 80);
-    saveDb(); broadcast();
-    return json(res, 200, {
-      place: user.place || "", city: user.city || "", country: user.country || "",
-      geo: g, state: stateFor(user.id)
-    });
-  }
-
   if (p === "/api/geo/reverse" && method === "GET") {
     const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return fail(res, 400, "Coordonnées invalides");
@@ -880,7 +861,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.5.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.5.1",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1067,6 +1048,25 @@ async function handleApi(req, res, url) {
       return json(res, 200, { users: db.users.map(adminUser) });
     }
     return fail(res, 404, "Route administrateur inconnue");
+  }
+
+  if (p === "/api/location" && method === "POST") {
+    const body = await readBody(req);
+    const lat = Number(body.lat), lng = Number(body.lng);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return fail(res, 400, "Position invalide");
+    }
+    let g = null;
+    try { g = await reverseGeo(lat, lng); } catch (e) { g = null; }
+    user.geo = { lat, lng, at: now() };
+    if (g && g.city) user.city = clamp(g.city, 40);
+    if (g && g.country) user.country = clamp(g.country, 40);
+    if (g && g.label) user.place = clamp(g.label, 80);
+    saveDb(); broadcast();
+    return json(res, 200, {
+      place: user.place || "", city: user.city || "", country: user.country || "",
+      geo: g, state: stateFor(user.id)
+    });
   }
 
   if (p === "/api/me" && method === "DELETE") {
