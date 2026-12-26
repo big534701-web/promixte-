@@ -72,7 +72,7 @@
     return '<article class="post">' +
       '<div class="post-head">' +
         '<span class="avatar-wrap">' + avatar(a, 44) + (a.online ? '<i class="dot"></i>' : "") + "</span>" +
-        '<div class="who"><b>' + esc(a.name) + "</b><span>" + esc(p.when || a.commune || "") + "</span></div>" +
+        '<div class="who"><b>' + esc(a.name) + "</b><span>" + esc(p.when || a.commune || "") + (p.place ? ' · 📍 ' + esc(p.place) : "") + "</span></div>" +
         '<button class="icon-btn" data-action="postMenu" data-id="' + p.id + '">' + ico("dots") + "</button>" +
       "</div>" +
       '<p class="post-text">' + esc(p.text) + "</p>" +

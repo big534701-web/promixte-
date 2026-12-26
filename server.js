@@ -333,7 +333,7 @@ function mapPost(p, meId) {
   const likes = p.likes || [], comments = p.comments || [];
   return {
     id: p.id, by: p.by, kind: p.kind, text: p.text, title: p.title, price: p.price,
-    art: p.art, seed: p.seed, media: p.media || null,
+    art: p.art, seed: p.seed, media: p.media || null, place: p.place || null,
     likes: (p.baseLikes || 0) + likes.length,
     comments: (p.baseComments || 0) + comments.length,
     shares: (p.baseShares || 0) + (p.shares || 0),
@@ -418,6 +418,7 @@ function stateFor(meId) {
       firstName: me.firstName || "", lastName: me.lastName || "",
       email: me.email || "", address: me.address || "",
       role: me.role || "user", status: me.status || "active",
+      country: me.country || "", place: me.place || ([me.city, me.country].filter(Boolean).join(", ")),
       phone: me.phone, birth: me.birth, createdAt: me.createdAt,
       followers, following, likes: likesReceived,
       wallet: me.wallet || 0
@@ -805,7 +806,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.4.2", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.5.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -817,7 +818,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.4.2",
+      version: "9.5.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -851,9 +852,35 @@ async function handleApi(req, res, url) {
     return json(res, 200, out);
   }
 
+  if (p === "/api/location" && method === "POST") {
+    const body = await readBody(req);
+    const lat = Number(body.lat), lng = Number(body.lng);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return fail(res, 400, "Position invalide");
+    }
+    let g = null;
+    try { g = await reverseGeo(lat, lng); } catch (e) { g = null; }
+    user.geo = { lat, lng, at: now() };
+    if (g && g.city) user.city = clamp(g.city, 40);
+    if (g && g.country) user.country = clamp(g.country, 40);
+    if (g && g.label) user.place = clamp(g.label, 80);
+    saveDb(); broadcast();
+    return json(res, 200, {
+      place: user.place || "", city: user.city || "", country: user.country || "",
+      geo: g, state: stateFor(user.id)
+    });
+  }
+
+  if (p === "/api/geo/reverse" && method === "GET") {
+    const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return fail(res, 400, "Coordonnées invalides");
+    try { return json(res, 200, await reverseGeo(lat, lon)); }
+    catch (e) { return fail(res, 502, "Localisation introuvable pour le moment"); }
+  }
+
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.4.2",
+      ok: true, app: "promixte", users: db.users.length, version: "9.5.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1211,6 +1238,7 @@ async function handleApi(req, res, url) {
       id: uid("p"), by: user.id, kind, text, title: title || undefined, price: price || undefined,
       art: body.art || (kind === "dish" ? "food" : kind === "product" ? "market" : "city"),
       seed: Number(body.seed) || (db.posts.length + 1),
+      place: clamp(body.place, 80).trim() || (user.place || user.city || undefined),
       baseLikes: 0, baseComments: 0, baseShares: 0, createdAt: now(), media,
       likes: [], comments: [], saves: []
     };
@@ -1540,6 +1568,7 @@ async function handleApi(req, res, url) {
     user.phone = digits(body.phone) || user.phone;
     user.email = email || user.email;
     user.city = clamp(body.city, 40) || user.city;
+    user.country = clamp(body.country, 40) || user.country;
     user.commune = clamp(body.commune, 40) || user.commune;
     user.address = clamp(body.address, 120) || user.address;
     user.birth = clamp(body.birth, 40) || user.birth;
@@ -1656,6 +1685,33 @@ function serveStatic(req, res, pathname) {
 function notFound(res) {
   res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
   res.end("Introuvable");
+}
+
+
+/* ---------------- géocodage inverse : ville + pays ---------------- */
+const geoCache = new Map();
+async function reverseGeo(lat, lon) {
+  const key = Number(lat).toFixed(3) + "," + Number(lon).toFixed(3);
+  if (geoCache.has(key)) return geoCache.get(key);
+  const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=fr&lat=" + lat + "&lon=" + lon, {
+    headers: { "user-agent": "ProMixte/9.5 (+https://promixte.onrender.com)", accept: "application/json" }
+  });
+  if (!r.ok) throw new Error("geo " + r.status);
+  const d = await r.json();
+  const a = d.address || {};
+  const city = a.city || a.town || a.village || a.municipality || a.city_district || a.county || a.state_district || a.state || "";
+  const out = {
+    city,
+    region: a.state || "",
+    country: a.country || "",
+    countryCode: String(a.country_code || "").toUpperCase(),
+    label: [city, a.country].filter(Boolean).join(", "),
+    display: d.display_name || ""
+  };
+  if (!out.label && d.display_name) out.label = d.display_name.split(",").slice(0, 2).join(", ").trim();
+  if (geoCache.size > 800) geoCache.clear();
+  geoCache.set(key, out);
+  return out;
 }
 
 function createServer() {

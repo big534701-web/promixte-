@@ -1163,10 +1163,18 @@
     myLocation: function () {
       if (!navigator.geolocation) return toast("Localisation non disponible");
       toast("Recherche de ta position…");
+      var done = function (d) {
+        window.__pmGeo = { lat: d.geo ? d.geo.lat : (PM.db.me.geo && PM.db.me.geo.lat), lng: d.geo ? d.geo.lon : null };
+        var note = PM.$("#rideNote");
+        if (note && !note.value && d.place) note.value = "Position : " + d.place;
+        toast(d.place ? "📍 " + d.place : "Position enregistrée");
+      };
+      if (PM.cloud && PM.cloud.locate) {
+        PM.cloud.locate().then(done).catch(function (e) { toast(e.message); });
+        return;
+      }
       navigator.geolocation.getCurrentPosition(function (pos) {
         window.__pmGeo = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        var note = PM.$("#rideNote");
-        if (note && !note.value) note.value = "Position GPS partagée";
         toast("Position enregistrée");
       }, function () { toast("Autorise la localisation dans Chrome"); }, { enableHighAccuracy: true, timeout: 10000 });
     },

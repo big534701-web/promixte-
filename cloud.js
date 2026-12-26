@@ -470,6 +470,43 @@
   PM.closeOverlay = closeOverlay;
   cloud.overlay = overlay;
   cloud.closeOverlay = closeOverlay;
+
+  /* Localisation : coordonnées → ville + pays, enregistrés sur le compte. */
+  var placeListeners = [];
+  cloud.onPlace = function (fn) { if (typeof fn === "function") placeListeners.push(fn); };
+
+  cloud.locate = function (silent) {
+    return new Promise(function (resolve, reject) {
+      if (!navigator.geolocation) return reject(new Error("Localisation non disponible sur ce téléphone"));
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        api("/location", { method: "POST", body: { lat: pos.coords.latitude, lng: pos.coords.longitude } })
+          .then(function (d) {
+            if (d.state) { applyState(d.state); }
+            placeListeners.forEach(function (fn) { try { fn(d); } catch (e) {} });
+            if (!silent) PM.render();
+            resolve(d);
+          })
+          .catch(reject);
+      }, function (err) {
+        reject(new Error(err && err.code === 1
+          ? "Autorise la localisation dans Chrome"
+          : "Position introuvable, réessaie dehors"));
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  };
+
+  cloud.autoLocate = function () {
+    try {
+      if (!navigator.geolocation || !navigator.permissions || !navigator.permissions.query) return;
+      navigator.permissions.query({ name: "geolocation" }).then(function (st) {
+        if (st.state !== "granted") return;
+        cloud.locate(true).then(function (d) {
+          if (d && d.place && PM.toast) PM.toast("📍 " + d.place);
+        }).catch(function () {});
+      }).catch(function () {});
+    } catch (e) {}
+  };
+
   cloud.uploadFile = upload;
   cloud.sbConfig = sbConfig;
   cloud.sbSave = sbSave;
@@ -843,6 +880,7 @@
           body: {
             kind: post.kind === "photo" ? "text" : post.kind,
             text: post.text, title: post.title, price: post.price, art: post.art, seed: post.seed,
+            place: (PM.db.me && PM.db.me.place) || undefined,
             media: media ? { url: media.url, type: media.type, filter: picked.filter, rotate: picked.rotate } : undefined
           }
         });
@@ -862,7 +900,7 @@
           method: "POST",
           body: {
             kind: "product", text: post.text, title: post.title, price: post.price,
-            art: "market", seed: post.seed,
+            art: "market", seed: post.seed, place: (PM.db.me && PM.db.me.place) || undefined,
             media: media ? { url: media.url, type: media.type, filter: picked && picked.filter, rotate: picked && picked.rotate } : undefined
           }
         });
@@ -1130,5 +1168,9 @@
 
   cloud.state = applyState;
   cloud.refresh = refresh;
+
+  setTimeout(function () {
+    if (token && cloud.user) cloud.autoLocate();
+  }, 2500);
   cloud.openAuth = openAuth;
 })();
