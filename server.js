@@ -30,8 +30,22 @@ const DB_PATH = process.env.PROMIXTE_DB || path.join(DATA_DIR, "db.json");
 const UPLOAD_DIR = path.resolve(process.env.PROMIXTE_UPLOADS || path.join(DATA_DIR, "uploads"));
 const PERSISTENT = !!process.env.PROMIXTE_DATA_DIR;
 /* ---- Supabase (base + fichiers), optionnel ---- */
-const SB_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+const SB_URL = String(
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.SUPABASE_PROJECT_URL ||
+  process.env.SB_URL || ""
+).replace(/\/+$/, "");
+const SB_KEY = String(
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_KEY ||
+  process.env.SUPABASE_ANON_KEY || ""
+).trim();
+/* un jeton anon ne peut pas écrire : on le signale explicitement */
+const SB_IS_ANON = /anon/i.test(Object.keys(process.env).filter((k) => /^SUPABASE/i.test(k)).join(" ")) &&
+  !process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_SERVICE_KEY && !process.env.SUPABASE_SECRET_KEY;
 const SB_BUCKET = process.env.SUPABASE_BUCKET || "promixte";
 const REMOTE = !!(SB_URL && SB_KEY);
 const SB_TABLE = SB_URL + "/rest/v1/promixte_state";
@@ -729,6 +743,41 @@ async function handleApi(req, res, url) {
   if (p === "/api/version" && method === "GET") {
     return json(res, 200, { version: "8.2.0", setup: needsSetup(), persistent: PERSISTENT });
   }
+  if (p === "/api/diag" && method === "GET") {
+    const known = [
+      "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_PROJECT_URL", "SB_URL",
+      "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY", "SUPABASE_SECRET_KEY",
+      "SUPABASE_KEY", "SUPABASE_ANON_KEY", "SUPABASE_BUCKET", "PROMIXTE_DATA_DIR",
+      "PROMIXTE_UPLOAD_MAX", "PUBLIC_URL", "PAYMENTS_DEMO", "STRIPE_SECRET_KEY"
+    ];
+    const present = {};
+    known.forEach((k) => { present[k] = !!process.env[k]; });
+    const out = {
+      version: "8.2.0",
+      storage: REMOTE ? "supabase" : "local",
+      bucket: SB_BUCKET,
+      urlHost: SB_URL ? SB_URL.replace(/^https?:\/\//, "").split("/")[0] : null,
+      keyPresent: !!SB_KEY,
+      anonSuspected: SB_IS_ANON,
+      env: present,
+      checks: {}
+    };
+    if (REMOTE) {
+      try {
+        const r = await fetch(SB_TABLE + "?id=eq.main&select=id", { headers: sbHeaders() });
+        out.checks.table = r.ok ? "ok" : ("erreur " + r.status + " " + (await r.text()).slice(0, 120));
+      } catch (e) { out.checks.table = "injoignable : " + e.message; }
+      try {
+        const r2 = await fetch(SB_URL + "/storage/v1/bucket/" + SB_BUCKET, { headers: sbHeaders() });
+        out.checks.bucket = r2.ok ? "ok" : ("erreur " + r2.status + " " + (await r2.text()).slice(0, 120));
+      } catch (e) { out.checks.bucket = "injoignable : " + e.message; }
+      out.checks.lastStorageError = typeof sbLastError !== "undefined" ? sbLastError : null;
+    } else {
+      out.checks.hint = "Aucune variable Supabase lue par le serveur. Ajoute-les dans Render → Environment, puis Manual Deploy.";
+    }
+    return json(res, 200, out);
+  }
+
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
       ok: true, app: "promixte", users: db.users.length, version: "8.2.0",
