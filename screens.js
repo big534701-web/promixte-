@@ -778,8 +778,15 @@
     var counts = {};
     db.products.forEach(function (p) { counts[p.commune] = (counts[p.commune] || 0) + 1; });
     db.dishes.forEach(function (d) { counts[d.commune] = (counts[d.commune] || 0) + 1; });
-    return pageHead("Localisation", "Kinshasa") +
-      '<div class="art-fill" style="margin:8px 16px;border-radius:18px;overflow:hidden;height:180px">' + art("city", 3, 420, 220) + "</div>" +
+    var me = db.me || {};
+    var here = me.place || [me.city, me.country].filter(Boolean).join(", ");
+    return pageHead("Localisation", here || L("Ma position")) +
+      '<div class="card" style="margin:12px 16px">' +
+        '<div class="info-row">' + ico("pin") + "<span>" + L("Ma position actuelle") + '</span><span class="v">' + esc(here || L("Non activée")) + "</span></div>" +
+        '<button class="btn primary block" style="margin-top:12px" data-action="locateMe">' + L("Activer / actualiser ma position") + "</button>" +
+        '<p class="tiny muted" style="margin:10px 0 0">' + L("La position vient du GPS du téléphone (Chrome). Rien n'est inventé : si la localisation est refusée, aucune ville n'est affichée.") + "</p>" +
+      "</div>" +
+      '<div class="art-fill" style="margin:8px 16px;border-radius:18px;overflow:hidden;height:160px">' + art("city", 3, 420, 220) + "</div>" +
       '<div class="note">' + L("Vendeurs et livreurs autour de toi, par commune.") + "</div>" +
       db.communes.map(function (c) {
         return '<div class="rowlink"><span class="icon-btn solid">' + ico("pin") + "</span>" +
@@ -812,7 +819,7 @@
       '<div class="pad"><div class="card flat"><b class="small">' + L("Nouvelle campagne") + "</b>" +
       '<div class="field" style="margin-top:10px"><label>' + L("Titre") + '</label><input id="adTitle" placeholder="' + L("Ex. Poulet braisé à Bandal") + '"></div>' +
       '<div class="field"><label>' + L("Budget (FC)") + '</label><input id="adBudget" type="number" inputmode="numeric" value="50000"></div>' +
-      '<div class="field"><label>' + L("Audience") + '</label><select id="adAudience"><option>Bandalungwa</option><option>Matonge</option><option>Limete</option><option>Gombe</option><option>' + L("Tout Kinshasa") + "</option></select></div>" +
+      '<div class="field"><label>' + L("Audience") + '</label><select id="adAudience"><option>' + L("Ma ville") + "</option><option>" + L("Tout le pays") + "</option><option>" + L("Tout le monde") + "</option></select></div>" +
       '<button class="btn primary block" data-action="createAd">' + L("Lancer la campagne") + "</button>" +
       '<div class="hint">' + L("La campagne est enregistrée en attente de validation. Aucun paiement n'est débité dans cette démo.") + "</div></div>" +
       (db.campaigns.length ? '<div class="section-title" style="margin:18px 0 6px">' + L("Mes campagnes") + "</div>" + db.campaigns.map(function (c) {
@@ -876,7 +883,7 @@
   function screenAbout() {
     return pageHead("À propos") +
       '<div class="pad center"><div class="art-fill" style="width:84px;height:84px;margin:12px auto;border-radius:24px;overflow:hidden">' + art("dance", 1, 120, 120) + "</div>" +
-      '<h2 style="margin:6px 0 2px">ProMixte</h2><div class="small muted">Version 1.0 · Kinshasa</div>' +
+      '<h2 style="margin:6px 0 2px">ProMixte</h2><div class="small muted">Version ' + esc(PM.VERSION || "1.0") + ((db.me && db.me.place) ? " · " + esc(db.me.place) : "") + "</div>" +
       '<p class="small" style="margin:16px 0;line-height:1.6;color:#3c4765">Le réseau qui mélange le marché, la cuisine, les motos et les défis de Kin. Cette version est une application réelle : les écrans fonctionnent, les données restent sur ton téléphone.</p>' +
       '<div class="note">Fait pour être installé sur l\'écran d\'accueil de ton téléphone.</div></div>';
   }

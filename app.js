@@ -1160,6 +1160,7 @@
       addOrder({ kind: "ride", title: r.from + " → " + r.to, detail: r.min + " min · prix à confirmer", amount: r.price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
       ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
     },
+    locateMe: function () { PM.actions.myLocation(); },
     myLocation: function () {
       if (!navigator.geolocation) return toast("Localisation non disponible");
       toast("Recherche de ta position…");

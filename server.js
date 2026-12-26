@@ -114,7 +114,7 @@ function makeUser(data) {
   const base = {
     id: uid("u"), role: "user", status: "active",
     firstName: "", lastName: "", name: "", handle: "",
-    phone: "", email: "", city: "Kinshasa", commune: "", address: "", birth: "",
+    phone: "", email: "", city: "", commune: "", address: "", birth: "",
     bio: "", photo: null, hair: "bun",
     wallet: 0, createdAt: now(), lastSeen: now()
   };
@@ -318,7 +318,7 @@ function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, name: u.name, handle: u.handle, bio: u.bio || "",
-    city: u.city || "Kinshasa", commune: u.commune || "",
+    city: u.city || "", commune: u.commune || "", country: u.country || "", place: u.place || "",
     online: !!(u.lastSeen && now() - u.lastSeen < 5 * 60000),
     role: u.role || "user",
     hair: u.hair, wrapColor: u.wrapColor, photo: u.photo || null
@@ -806,7 +806,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.5.1", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.6.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -818,7 +818,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.5.1",
+      version: "9.6.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -861,7 +861,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.5.1",
+      ok: true, app: "promixte", users: db.users.length, version: "9.6.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1690,25 +1690,60 @@ function notFound(res) {
 
 /* ---------------- géocodage inverse : ville + pays ---------------- */
 const geoCache = new Map();
+let regionNames = null;
+try { regionNames = new Intl.DisplayNames(["fr"], { type: "region" }); } catch (e) { regionNames = null; }
+
+function countryLabel(code, fallback) {
+  const cc = String(code || "").toUpperCase();
+  if (cc.length === 2 && regionNames) {
+    try { const n = regionNames.of(cc); if (n) return n; } catch (e) {}
+  }
+  return fallback || "";
+}
+
 async function reverseGeo(lat, lon) {
-  const key = Number(lat).toFixed(3) + "," + Number(lon).toFixed(3);
+  const key = Number(lat).toFixed(4) + "," + Number(lon).toFixed(4);
   if (geoCache.has(key)) return geoCache.get(key);
-  const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=fr&lat=" + lat + "&lon=" + lon, {
-    headers: { "user-agent": "ProMixte/9.5 (+https://promixte.onrender.com)", accept: "application/json" }
-  });
-  if (!r.ok) throw new Error("geo " + r.status);
-  const d = await r.json();
-  const a = d.address || {};
-  const city = a.city || a.town || a.village || a.municipality || a.city_district || a.county || a.state_district || a.state || "";
-  const out = {
-    city,
-    region: a.state || "",
-    country: a.country || "",
-    countryCode: String(a.country_code || "").toUpperCase(),
-    label: [city, a.country].filter(Boolean).join(", "),
-    display: d.display_name || ""
-  };
-  if (!out.label && d.display_name) out.label = d.display_name.split(",").slice(0, 2).join(", ").trim();
+  let out = null;
+
+  /* 1) service de géocodage ville (précis au niveau de la ville réelle) */
+  try {
+    const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=fr", {
+      headers: { accept: "application/json", "user-agent": "ProMixte/9.6" }
+    });
+    if (r.ok) {
+      const d = await r.json();
+      const city = String(d.city || d.locality || d.principalSubdivision || "").trim();
+      const cc = String(d.countryCode || "").toUpperCase();
+      const country = countryLabel(cc, d.countryName);
+      if (city) out = {
+        city, region: String(d.principalSubdivision || ""), country, countryCode: cc,
+        label: [city, country].filter(Boolean).join(", "), source: "bigdatacloud"
+      };
+    }
+  } catch (e) {}
+
+  /* 2) repli OpenStreetMap */
+  if (!out) {
+    try {
+      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=13&accept-language=fr&lat=" + lat + "&lon=" + lon, {
+        headers: { "user-agent": "ProMixte/9.6 (+https://promixte.onrender.com)", accept: "application/json" }
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const a = d.address || {};
+        const city = String(a.city || a.town || a.village || a.municipality || a.city_district || a.state || "").trim();
+        const cc = String(a.country_code || "").toUpperCase();
+        const country = countryLabel(cc, a.country);
+        out = {
+          city, region: String(a.state || ""), country, countryCode: cc,
+          label: [city, country].filter(Boolean).join(", "), source: "osm"
+        };
+      }
+    } catch (e) {}
+  }
+
+  if (!out) throw new Error("géocodage indisponible");
   if (geoCache.size > 800) geoCache.clear();
   geoCache.set(key, out);
   return out;

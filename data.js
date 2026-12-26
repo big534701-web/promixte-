@@ -4,7 +4,7 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
-  PM.VERSION = "9.5.1";
+  PM.VERSION = "9.6.0";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -229,7 +229,7 @@
   var SEED = {
     me: {
       id: "me", name: "", handle: "", bio: "", birth: "", phone: "",
-      city: "Kinshasa", commune: "", address: "", email: "",
+      city: "", commune: "", address: "", email: "", country: "", place: "",
       followers: 0, following: 0, likes: 0, wallet: 0, role: "user", photo: null
     },
     people: [], posts: [], stories: [], reels: [], products: [], dishes: [],
