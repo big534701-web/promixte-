@@ -1002,10 +1002,32 @@
     },
 
     joinChallenge: function (el) {
-      var id = el.dataset.id;
-      var i = db.joined.indexOf(id);
-      if (i > -1) db.joined.splice(i, 1); else db.joined.push(id);
-      PM.save(); refresh(); toast(i > -1 ? "Défi quitté" : "Tu participes au défi");
+      if (!PM.cloud || !PM.cloud.joinChallenge) return toast("Serveur requis");
+      PM.cloud.joinChallenge(el.dataset.id).then(function () { toast("Tu es candidat : le public peut voter"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    voteChallenge: function (el) {
+      if (!PM.cloud || !PM.cloud.voteChallenge) return toast("Serveur requis");
+      PM.cloud.voteChallenge(el.dataset.cid, el.dataset.id)
+        .then(function () { toast("Vote enregistré"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    closeChallenge: function (el) {
+      if (!PM.cloud || !PM.cloud.closeChallenge) return toast("Serveur requis");
+      PM.cloud.closeChallenge(el.dataset.id)
+        .then(function () { toast("Défi clôturé : le gagnant est désigné"); })
+        .catch(function (e) { toast(e.message); });
+    },
+    createChallenge: function () {
+      var name = ((PM.$("#chName") || {}).value || "").trim();
+      var kind = ((PM.$("#chKind") || {}).value || "musique").trim();
+      var prize = Number(((PM.$("#chPrize") || {}).value || "0").replace(/\s/g, "")) || 0;
+      var days = Number(((PM.$("#chDays") || {}).value || "7").replace(/\s/g, "")) || 7;
+      if (name.length < 3) return toast("Nom du défi : 3 caractères minimum");
+      if (!PM.cloud || !PM.cloud.createChallenge) return toast("Serveur requis");
+      PM.cloud.createChallenge({ name: name, kind: kind, prize: prize, days: days })
+        .then(function () { toast("Défi lancé"); })
+        .catch(function (e) { toast(e.message); });
     },
     joinGroup: function (el) {
       var id = el.dataset.id;

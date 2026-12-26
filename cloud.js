@@ -464,6 +464,19 @@
     return fetch("/api/diag", { headers: sbHeaders(), cache: "no-store" }).then(function (r) { return r.json(); });
   };
 
+  cloud.createChallenge = function (data) {
+    return api("/challenges", { method: "POST", body: data }).then(function () { return refresh(); });
+  };
+  cloud.joinChallenge = function (id, media) {
+    return api("/challenges/" + id + "/join", { method: "POST", body: { media: media || null } }).then(function () { return refresh(); });
+  };
+  cloud.voteChallenge = function (id, entry) {
+    return api("/challenges/" + id + "/vote", { method: "POST", body: { entry: entry } }).then(function () { return refresh(); });
+  };
+  cloud.closeChallenge = function (id) {
+    return api("/challenges/" + id + "/close", { method: "POST" }).then(function () { return refresh(); });
+  };
+
   cloud.requestRide = function (data) {
     return api("/rides", { method: "POST", body: data }).then(function () { return refresh(); });
   };

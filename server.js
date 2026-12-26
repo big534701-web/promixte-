@@ -129,7 +129,7 @@ const DEMO_PHONES = ["0810000000", "0810000001", "0810000002", "0810000003", "08
 function emptyDb() {
   return {
     seedVersion: 2, users: [], posts: [], stories: [], reels: [], products: [], dishes: [],
-    messages: [], orders: [], follows: [], transactions: [], calls: [], shops: [], rides: [],
+    messages: [], orders: [], follows: [], transactions: [], calls: [], shops: [], rides: [], challenges: [],
     sessions: {}, payments: [], campaigns: [], audit: []
   };
 }
@@ -429,6 +429,25 @@ function stateFor(meId) {
     posts: db.posts.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => mapPost(p, meId)),
     reels: db.reels.map((r) => mapReel(r, meId)),
     stories: db.stories.filter((x) => !x.createdAt || now() - x.createdAt < 24 * 3600 * 1000),
+    challenges: (db.challenges || []).filter((c) => c.real).map((c) => {
+      const entries = (c.entries || []).map((e) => ({
+        id: e.id, by: e.by, name: e.name,
+        byName: e.by && userById(e.by) ? userById(e.by).name : e.name,
+        media: e.media || null,
+        votes: (db.votes || []).filter((v) => v.challengeId === c.id && v.entryId === e.id).length,
+        mine: e.by === meId
+      })).sort((a, b) => b.votes - a.votes);
+      const total = entries.reduce((n, e) => n + e.votes, 0);
+      const myVote = (db.votes || []).find((v) => v.challengeId === c.id && v.by === meId);
+      return {
+        id: c.id, name: c.name, kind: c.kind || "musique", prize: c.prize || 0,
+        ends: c.ends || "", about: c.about || "", status: c.status || "open",
+        by: c.by, byName: c.by && userById(c.by) ? userById(c.by).name : "",
+        winnerId: c.winnerId || null, entries, totalVotes: total,
+        myVote: myVote ? myVote.entryId : null,
+        mine: c.by === meId
+      };
+    }),
     rideRequests: (db.rides || []).filter((r) => r.status !== "done").slice(-30).map((r) => ({
       id: r.id, from: r.from, to: r.to, phone: r.phone || "", note: r.note || "",
       price: r.price || 0, status: r.status || "open", by: r.by, lat: r.lat || null, lng: r.lng || null,
@@ -786,7 +805,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.1.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.2.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -798,7 +817,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.1.0",
+      version: "9.2.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -826,7 +845,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.1.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.2.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1252,6 +1271,68 @@ async function handleApi(req, res, url) {
     if (err) return fail(res, 400, err);
     saveDb(); broadcast();
     return json(res, 200, { state: stateFor(user.id) });
+  }
+
+  if (p === "/api/challenges" && method === "POST") {
+    const body = await readBody(req);
+    const name = clamp(body.name, 80).trim();
+    const kind = ["musique", "humour", "danse", "autre"].indexOf(String(body.kind)) > -1 ? String(body.kind) : "musique";
+    const about = clamp(body.about, 300).trim();
+    const prize = Math.max(0, Math.round(Number(body.prize) || 0));
+    const days = Math.max(1, Math.min(30, Math.round(Number(body.days) || 7)));
+    if (name.length < 3) return fail(res, 400, "Nom du défi : 3 caractères minimum");
+    db.challenges = db.challenges || [];
+    const ends = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const ch = { id: uid("ch"), real: true, by: user.id, name, kind, about, prize, ends, status: "open", entries: [], at: now() };
+    db.challenges.unshift(ch);
+    saveDb(); broadcast();
+    return json(res, 201, { challenge: { id: ch.id } });
+  }
+
+  const chJoin = p.match(/^\/api\/challenges\/([^/]+)\/join$/);
+  if (chJoin && method === "POST") {
+    const ch = (db.challenges || []).find((c) => c.id === chJoin[1] && c.real);
+    if (!ch) return fail(res, 404, "Défi introuvable");
+    if (ch.status !== "open") return fail(res, 409, "Ce défi est terminé");
+    ch.entries = ch.entries || [];
+    if (ch.entries.some((e) => e.by === user.id)) return fail(res, 409, "Tu participes déjà");
+    const body = await readBody(req);
+    const media = typeof body.media === "string" ? uploadRef(body.media) : null;
+    const entry = { id: uid("en"), by: user.id, name: user.name, media, at: now() };
+    ch.entries.push(entry);
+    saveDb(); broadcast();
+    return json(res, 201, { entry: { id: entry.id } });
+  }
+
+  const chVote = p.match(/^\/api\/challenges\/([^/]+)\/vote$/);
+  if (chVote && method === "POST") {
+    const ch = (db.challenges || []).find((c) => c.id === chVote[1] && c.real);
+    if (!ch) return fail(res, 404, "Défi introuvable");
+    if (ch.status !== "open") return fail(res, 409, "Votes clos");
+    const body = await readBody(req);
+    const entryId = String(body.entry || "");
+    if (!(ch.entries || []).some((e) => e.id === entryId)) return fail(res, 404, "Candidat introuvable");
+    db.votes = db.votes || [];
+    if (db.votes.some((v) => v.challengeId === ch.id && v.by === user.id)) return fail(res, 409, "Tu as déjà voté");
+    db.votes.push({ id: uid("vt"), challengeId: ch.id, entryId, by: user.id, at: now() });
+    saveDb(); broadcast();
+    return json(res, 201, { ok: true });
+  }
+
+  const chClose = p.match(/^\/api\/challenges\/([^/]+)\/close$/);
+  if (chClose && method === "POST") {
+    const ch = (db.challenges || []).find((c) => c.id === chClose[1] && c.real);
+    if (!ch) return fail(res, 404, "Défi introuvable");
+    if (ch.by !== user.id && user.role !== "admin") return fail(res, 403, "Réservé à l'organisateur");
+    const tally = (ch.entries || []).map((e) => ({
+      id: e.id, n: (db.votes || []).filter((v) => v.challengeId === ch.id && v.entryId === e.id).length
+    })).sort((a, b) => b.n - a.n);
+    if (!tally.length) return fail(res, 400, "Aucun candidat");
+    ch.status = "closed";
+    ch.winnerId = tally[0].id;
+    ch.closedAt = now();
+    saveDb(); broadcast();
+    return json(res, 200, { winnerId: ch.winnerId });
   }
 
   if (p === "/api/rides" && method === "POST") {

@@ -540,17 +540,41 @@
 
   /* ---------------- défis ---------------- */
   function screenDefis() {
-    return pageHead("Défis") +
-      '<div class="note">' + L("Participe avec une vidéo ou une story : le compteur se met à jour tout de suite.") + "</div>" +
-      (db.challenges.length ? db.challenges.map(function (c) {
-        var joined = db.joined.indexOf(c.id) > -1;
-        return '<div class="card" style="margin:10px 16px;padding:0;overflow:hidden"><div class="art-fill" style="height:150px">' + art(c.art, c.seed, 400, 200) + "</div>" +
-          '<div style="padding:14px"><b style="font-size:1rem">' + esc(c.name) + "</b>" +
-          '<div class="small muted">' + L("Fin") + " " + esc(c.ends) + " · " + L("Lot") + " " + esc(c.prize) + "</div>" +
-          '<div class="row" style="margin-top:10px"><span class="small">' + fmt(c.joined + (joined ? 1 : 0)) + " " + L("participants") + "</span><span class=\"spacer\"></span>" +
-          '<button class="btn sm ' + (joined ? "ghost" : "primary") + '" data-action="joinChallenge" data-id="' + c.id + '">' + (joined ? L("Rejoint") : L("Rejoindre")) + "</button></div></div></div>";
-      }).join("") : '<div class="empty">' + L("Aucun défi en cours.") + "</div>") +
-      '<div style="height:12px"></div>';
+    var list = db.challenges || [];
+    var head = pageHead("Défis") +
+      '<div class="note">' + L("Musiciens, humoristes, danseurs : lance un défi, les gens postulent, le public vote. Le gagnant reçoit le lot moins 15 % de commission.") + "</div>" +
+      '<div class="pad" style="padding-top:0"><div class="field"><label>' + L("Lancer un défi") + '</label><input id="chName" maxlength="80" placeholder="Ex. Meilleur humoriste de Kin"></div>' +
+      '<div class="field"><label>' + L("Catégorie") + '</label><input id="chKind" maxlength="20" placeholder="musique, humour, danse"></div>' +
+      '<div class="field"><label>' + L("Lot (FC)") + '</label><input id="chPrize" inputmode="numeric" placeholder="100000"></div>' +
+      '<div class="field"><label>' + L("Durée (jours)") + '</label><input id="chDays" inputmode="numeric" placeholder="7"></div>' +
+      '<button class="btn primary block" data-action="createChallenge">' + L("Créer le défi") + "</button></div>";
+
+    head += list.length ? list.map(function (c) {
+      var gain = Math.round((c.prize || 0) * 0.85);
+      var com = (c.prize || 0) - gain;
+      return '<div class="card" style="margin:12px 16px;padding:14px">' +
+        '<b style="font-size:1.02rem">' + esc(c.name) + "</b>" +
+        '<div class="small muted">' + esc(c.kind) + " · " + L("fin") + " " + esc(c.ends) +
+        (c.prize ? " · " + L("lot") + " " + fc(c.prize) : "") + "</div>" +
+        (c.prize ? '<div class="tiny muted">' + L("Gagnant") + " " + fc(gain) + " · " + L("commission 15 %") + " " + fc(com) + "</div>" : "") +
+        '<div class="small" style="margin:8px 0 4px">' + c.totalVotes + " " + L("vote(s)") + " · " + c.entries.length + " " + L("candidat(s)") + "</div>" +
+        (c.entries.length ? c.entries.map(function (e) {
+          var win = c.status === "closed" && c.winnerId === e.id;
+          return '<div class="order-item" style="padding:8px 0"><span class="thumb" style="width:46px;height:46px;flex:0 0 46px">' + avatar({ name: e.byName }, 46) + "</span>" +
+            '<div class="body"><b>' + esc(e.byName) + (win ? " 🏆" : "") + "</b><span>" + e.votes + " " + L("voix") + "</span></div>" +
+            (c.status === "open" ? '<button class="btn sm ' + (c.myVote === e.id ? "ghost" : "primary") + '" data-action="voteChallenge" data-cid="' + c.id + '" data-id="' + e.id + '">' + (c.myVote === e.id ? L("Voté") : L("Voter")) + "</button>" : "") +
+            "</div>";
+        }).join("") : '<div class="tiny muted">' + L("Aucun candidat pour l’instant.") + "</div>") +
+        '<div class="row" style="margin-top:10px">' +
+        (c.status === "open" && !c.entries.some(function (e) { return e.mine; })
+          ? '<button class="btn sm primary" data-action="joinChallenge" data-id="' + c.id + '">' + L("Participer") + "</button>"
+          : "") +
+        (c.status === "open" && (c.mine || (db.me && db.me.role === "admin"))
+          ? '<button class="btn sm ghost" data-action="closeChallenge" data-id="' + c.id + '">' + L("Clôturer et désigner le gagnant") + "</button>"
+          : "") +
+        "</div></div>";
+    }).join("") : '<div class="empty"><b>' + L("Aucun défi") + "</b><p>" + L("Lance le premier défi.") + "</p></div>";
+    return head + '<div style="height:12px"></div>';
   }
 
   /* ---------------- messages ---------------- */
