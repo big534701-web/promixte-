@@ -597,3 +597,21 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .auth-hint{font-size:.76rem;color:#6b7691;margin:2px 0 12px;line-height:1.4}
 .auth-show{display:flex;align-items:center;gap:9px;font-size:.82rem;color:#3d4a68;margin:2px 0 16px;cursor:pointer}
 .auth-show input{width:20px;height:20px;accent-color:var(--blue)}
+
+/* ---------- caméra intégrée ---------- */
+.rec-layer{position:fixed;inset:0;z-index:900;background:#05070f;display:flex;flex-direction:column;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom))}
+.rec-layer video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.rec-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;color:#fff}
+.rec-time{font-weight:700;font-size:.9rem;background:rgba(0,0,0,.45);padding:6px 12px;border-radius:999px}
+.rec-round{width:42px;height:42px;border-radius:50%;border:0;background:rgba(0,0,0,.5);color:#fff;font-size:1.05rem}
+.rec-bottom{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:10px;padding-bottom:6px}
+.rec-shoot{width:76px;height:76px;border-radius:50%;border:5px solid rgba(255,255,255,.9);background:transparent;display:flex;align-items:center;justify-content:center}
+.rec-shoot span{display:block;width:54px;height:54px;border-radius:50%;background:#e8382f;transition:all .18s}
+.rec-shoot.on span{width:30px;height:30px;border-radius:8px;background:#e8382f}
+.rec-side{border:0;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-size:.8rem;padding:10px 16px;border-radius:999px}
+.rec-hint{color:rgba(255,255,255,.85);font-size:.76rem}
+
+/* ---------- coupe vidéo ---------- */
+.trim{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#f8faff}
+.trim-row{display:flex;justify-content:space-between;font-size:.74rem;color:#43506f;margin:4px 0}
+.trim input[type=range]{width:100%;margin:2px 0 8px;accent-color:var(--blue)}

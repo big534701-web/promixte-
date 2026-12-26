@@ -440,7 +440,18 @@ function cleanMedia(m) {
   if (!url) return null;
   const filter = MEDIA_FILTERS.indexOf(m.filter) > -1 ? m.filter : "none";
   const rotate = [0, 90, 180, 270].indexOf(Number(m.rotate)) > -1 ? Number(m.rotate) : 0;
-  return { url: url, type: m.type === "video" ? "video" : "image", filter: filter, rotate: rotate };
+  /* coupe de lecture : début / fin en secondes */
+  const clampSec = (v) => {
+    const n = Number(v);
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.min(600, Math.round(n * 10) / 10);
+  };
+  const start = clampSec(m.start);
+  const end = clampSec(m.end);
+  return {
+    url: url, type: m.type === "video" ? "video" : "image", filter: filter, rotate: rotate,
+    start: start, end: end > start ? end : 0
+  };
 }
 function uploadRef(u) {
   if (typeof u !== "string") return null;
@@ -660,11 +671,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "7.2.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "7.3.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "7.2.0",
+      ok: true, app: "promixte", users: db.users.length, version: "7.3.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),

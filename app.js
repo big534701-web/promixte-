@@ -244,12 +244,16 @@
     var pick = ui.pick;
     if (!pick || !pick.url) return '<div class="media-empty">' + L("Aucune photo ou vidéo choisie") + "</div>";
     var m = { filter: pick.filter, rotate: pick.rotate };
-    if (pick.type === "video") return '<video src="' + esc(pick.url) + '" controls playsinline' + mediaStyle(m) + "></video>";
+    if (pick.type === "video") {
+      var seg = "";
+      if (pick.end) seg = ' data-start="' + (pick.start || 0) + '" data-end="' + pick.end + '"';
+      return '<video src="' + esc(pick.url) + '" controls playsinline' + seg + mediaStyle(m) + "></video>";
+    }
     return '<img src="' + esc(pick.url) + '" alt=""' + mediaStyle(m) + ">";
   }
 
   function filterChips() {
-    if (ui.pick && ui.pick.type === "video") return "";
+    if (false) return "";
     return Object.keys(PM.FILTERS).map(function (key) {
       var label = { none: "Original", clair: "Clair", chaud: "Chaud", froid: "Froid", nb: "N&B", vif: "Vif" }[key];
       var active = ui.pick && ui.pick.filter === key;
@@ -257,12 +261,72 @@
     }).join("");
   }
 
+  function trimHtml() {
+    var p = ui.pick;
+    if (!p || p.type !== "video" || !p.duration) return "";
+    var d = p.duration;
+    var start = p.start || 0;
+    var end = p.end || d;
+    return '<div class="trim">' +
+      '<div class="trim-row"><span>' + L("Début") + '</span><b id="trimStartLabel">' + start.toFixed(1) + 's</b></div>' +
+      '<input type="range" id="trimStart" min="0" max="' + d.toFixed(1) + '" step="0.1" value="' + start + '">' +
+      '<div class="trim-row"><span>' + L("Fin") + '</span><b id="trimEndLabel">' + end.toFixed(1) + 's</b></div>' +
+      '<input type="range" id="trimEnd" min="0" max="' + d.toFixed(1) + '" step="0.1" value="' + end + '">' +
+      '<div class="hint">' + L("Coupe appliquée à la lecture dans l'application. Le fichier envoyé reste complet.") + "</div>" +
+      "</div>";
+  }
+
   function refreshPick() {
     var box = PM.$("#pickPreview");
     if (box) box.innerHTML = pickHtml();
     var chips = PM.$("#pickFilters");
     if (chips) chips.innerHTML = filterChips();
+    var trim = PM.$("#pickTrim");
+    if (trim) {
+      trim.innerHTML = trimHtml();
+      bindTrim();
+    }
   }
+
+  function bindTrim() {
+    var a = PM.$("#trimStart"), b = PM.$("#trimEnd");
+    if (!a || !b || !ui.pick) return;
+    function sync() {
+      var start = Number(a.value), end = Number(b.value);
+      if (end <= start + 0.3) {
+        if (this === a) { end = start + 0.3; b.value = end; }
+        else { start = end - 0.3; a.value = start; }
+      }
+      ui.pick.start = Math.max(0, start);
+      ui.pick.end = Math.min(ui.pick.duration, end);
+      var la = PM.$("#trimStartLabel"), lb = PM.$("#trimEndLabel");
+      if (la) la.textContent = ui.pick.start.toFixed(1) + "s";
+      if (lb) lb.textContent = ui.pick.end.toFixed(1) + "s";
+      var v = PM.$("#pickPreview video");
+      if (v) { try { v.currentTime = ui.pick.start; } catch (e) {} }
+    }
+    a.oninput = sync;
+    b.oninput = sync;
+  }
+
+  /* Lecture limitée au segment choisi, partout dans l'application. */
+  document.addEventListener("play", function (e) {
+    var v = e.target;
+    if (!v || v.tagName !== "VIDEO") return;
+    var start = parseFloat(v.dataset.start || "0");
+    if (start > 0 && Math.abs(v.currentTime - start) > 0.4) {
+      try { v.currentTime = start; } catch (err) {}
+    }
+  }, true);
+
+  document.addEventListener("timeupdate", function (e) {
+    var v = e.target;
+    if (!v || v.tagName !== "VIDEO") return;
+    var end = parseFloat(v.dataset.end || "0");
+    if (end > 0 && v.currentTime >= end) {
+      try { v.pause(); v.currentTime = parseFloat(v.dataset.start || "0"); } catch (err) {}
+    }
+  }, true);
 
   function readImage(file) {
     return new Promise(function (resolve, reject) {
@@ -295,8 +359,18 @@
     if (!file) return;
     if (file.size > PM.MAX_UPLOAD) return toast("Fichier trop lourd (" + Math.round(PM.MAX_UPLOAD / (1024 * 1024)) + " Mo maximum)");
     if ((file.type || "").indexOf("video") === 0) {
-      ui.pick = { url: URL.createObjectURL(file), type: "video", file: file, filter: "none", rotate: 0 };
-      return refreshPick();
+      ui.pick = { url: URL.createObjectURL(file), type: "video", file: file, filter: "none", rotate: 0, start: 0, end: 0, duration: 0 };
+      refreshPick();
+      var probe = document.createElement("video");
+      probe.preload = "metadata";
+      probe.onloadedmetadata = function () {
+        if (!ui.pick || ui.pick.file !== file) return;
+        ui.pick.duration = isFinite(probe.duration) ? probe.duration : 0;
+        ui.pick.end = ui.pick.duration;
+        refreshPick();
+      };
+      probe.src = ui.pick.url;
+      return;
     }
     readImage(file).then(function (url) {
       ui.pick = { url: url, type: "image", file: file, filter: "none", rotate: 0 };
@@ -332,15 +406,16 @@
     f += '<div class="field"><label>' + L("Photo ou vidéo") + (type === "story" ? "" : " (" + L("optionnel") + ")") + "</label>" +
       '<div class="media-pick" id="pickPreview">' + pickHtml() + "</div>" +
       '<div class="chips" id="pickFilters" style="padding:8px 0;flex-wrap:wrap">' + filterChips() + "</div>" +
+      '<div id="pickTrim"></div>' +
       '<div class="row" style="gap:6px;flex-wrap:wrap">' +
-        '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Choisir") + "</button>" +
+        '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Galerie") + "</button>" +
         '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
         '<button class="btn ghost sm" data-action="rotateMedia">' + ico("refresh") + " " + L("Pivoter") + "</button>" +
         '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
       "</div>" +
       '<input id="pubFile" type="file" accept="image/*,video/*" hidden>' +
       '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
-      '<div class="hint">' + L("Choisis dans la galerie ou prends une photo. Vidéo : 120 Mo maximum.") + "</div></div>";
+      '<div class="hint">' + L("Galerie : photos et vidéos. Caméra : filme directement (2 minutes max). Vidéo jusqu’à 120 Mo.") + "</div></div>";
     return f;
   }
 
@@ -357,7 +432,7 @@
     var name = (PM.$("#pubName") || {}).value || "";
     var price = parseInt((PM.$("#pubPrice") || {}).value, 10) || 0;
     var seed = PM.hash(name + text + Date.now());
-    var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate } : null;
+    var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate, start: ui.pick.start || 0, end: ui.pick.end || 0 } : null;
     if ((type === "text" || type === "story") && !text.trim() && !media) return toast("Ajoute un texte ou une photo");
     if (["product", "dish", "group", "challenge", "live"].indexOf(type) > -1 && !name.trim()) return toast("Ajoute un nom");
 
@@ -470,11 +545,11 @@
       '<div class="field"><label>' + L("Photo de profil") + '</label>' +
         '<div class="media-pick" id="pickPreview" style="min-height:96px">' + pickHtml() + "</div>" +
         '<div class="row" style="gap:6px;margin-top:8px">' +
-          '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Choisir") + "</button>" +
+          '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Galerie") + "</button>" +
           '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
           '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
         "</div>" +
-        '<input id="pubFile" type="file" accept="image/*" hidden>' +
+        '<input id="pubFile" type="file" accept="image/*,video/*" hidden>' +
         '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden></div>' +
       '<button class="btn primary block" data-action="saveProfile">' + L("Enregistrer") + "</button></div>";
     sheet("Modifier mon profil", body);
@@ -689,7 +764,8 @@
 
     publishType: function (el) { openCompose(el.dataset.id); },
     pickMedia: function (el) {
-      var input = PM.$(el.dataset.id === "camera" ? "#pubCamera" : "#pubFile");
+      if (el.dataset.id === "camera") { openRecorder(); return; }
+      var input = PM.$("#pubFile");
       if (input) input.click();
     },
     clearMedia: function () {
@@ -704,7 +780,7 @@
       refreshPick();
     },
     filterMedia: function (el) {
-      if (!ui.pick || ui.pick.type === "video") return;
+      if (!ui.pick) return;
       ui.pick.filter = el.dataset.id;
       refreshPick();
     },
@@ -966,7 +1042,7 @@
       if (!name) return toast("Nom du produit obligatoire");
       if (!price) return toast("Indique un prix");
       var seed = PM.hash(name + Date.now());
-      var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate } : null;
+      var media = ui.pick && ui.pick.url ? { url: ui.pick.url, type: ui.pick.type, filter: ui.pick.filter, rotate: ui.pick.rotate, start: ui.pick.start || 0, end: ui.pick.end || 0 } : null;
       db.products.unshift({ id: PM.uid("pr"), name: name, price: price, seller: db.me.name, commune: db.me.city, art: "market", seed: seed, cat: cat, media: media });
       db.posts.unshift({ id: PM.uid("p"), by: "me", kind: "product", title: name, text: desc || name, price: price, likes: 0, comments: 0, shares: 0, art: "market", seed: seed, when: "À l'instant", media: media });
       PM.save(); PM.go("market"); toast("Produit en vente");
@@ -1085,6 +1161,145 @@
       return;
     }
     serverRequired();
+  }
+
+
+  /* ---------------- caméra intégrée (photo + vidéo) ---------------- */
+  function recFmt(s) {
+    var m = Math.floor(s / 60), r = s % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  function openRecorder() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return toast("Caméra non disponible ici : utilise « Choisir »");
+    }
+    var layer = document.createElement("div");
+    layer.className = "rec-layer";
+    layer.innerHTML =
+      '<div class="rec-top">' +
+        '<button type="button" class="rec-round" id="recClose">✕</button>' +
+        '<span class="rec-time" id="recTime">00:00</span>' +
+        '<button type="button" class="rec-round" id="recFlip">⟲</button>' +
+      "</div>" +
+      '<video id="recPreview" autoplay playsinline muted></video>' +
+      '<div class="rec-bottom">' +
+        '<button type="button" class="rec-side" id="recPhoto">Photo</button>' +
+        '<button type="button" class="rec-shoot" id="recShoot"><span></span></button>' +
+        '<span class="rec-hint" id="recHint">Appuie pour filmer</span>' +
+      "</div>";
+    document.body.appendChild(layer);
+
+    var video = layer.querySelector("#recPreview");
+    var shoot = layer.querySelector("#recShoot");
+    var hint = layer.querySelector("#recHint");
+    var timeEl = layer.querySelector("#recTime");
+    var stream = null, rec = null, chunks = [], timer = null, seconds = 0;
+    var facing = "environment", recording = false;
+
+    function stopStream() {
+      if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    }
+    function close() {
+      stopStream();
+      if (timer) { clearInterval(timer); timer = null; }
+      if (layer.parentNode) layer.parentNode.removeChild(layer);
+    }
+    function fail(err) {
+      var name = (err && err.name) || "";
+      var msg = name === "NotAllowedError" ? "Autorise la caméra pour ProMixte dans Chrome"
+        : name === "NotFoundError" ? "Aucune caméra détectée"
+        : name === "NotReadableError" ? "Caméra déjà utilisée par une autre application"
+        : "Caméra indisponible" + (name ? " (" + name + ")" : "");
+      toast(msg);
+      close();
+    }
+    function openCam(mode) {
+      stopStream();
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: true
+      }).then(function (st) {
+        stream = st;
+        video.srcObject = st;
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+      }).catch(fail);
+    }
+    function bestMime() {
+      if (!window.MediaRecorder) return "";
+      var list = ["video/mp4;codecs=h264", "video/mp4", "video/webm;codecs=vp9,opus",
+                  "video/webm;codecs=vp8,opus", "video/webm"];
+      for (var i = 0; i < list.length; i++) {
+        try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+      }
+      return "";
+    }
+
+    shoot.onclick = function () {
+      if (!stream) return;
+      if (!recording) {
+        if (!window.MediaRecorder) return toast("Enregistrement non pris en charge : filme avec l'appareil photo puis « Choisir »");
+        var mime = bestMime();
+        try {
+          rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+        } catch (e) { return toast("Enregistrement impossible sur ce téléphone"); }
+        chunks = [];
+        rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+        rec.onstop = function () {
+          var type = (rec && rec.mimeType) || mime || "video/webm";
+          var ext = type.indexOf("mp4") > -1 ? ".mp4" : ".webm";
+          var blob = new Blob(chunks, { type: type });
+          var file;
+          try { file = new File([blob], "video-" + Date.now() + ext, { type: type }); }
+          catch (e) { blob.name = "video-" + Date.now() + ext; file = blob; }
+          close();
+          handlePick(file);
+        };
+        rec.start();
+        recording = true;
+        shoot.classList.add("on");
+        hint.textContent = "Appuie pour arrêter";
+        seconds = 0;
+        timeEl.textContent = "00:00";
+        timer = setInterval(function () {
+          seconds++;
+          timeEl.textContent = recFmt(seconds);
+          if (seconds >= 120) shoot.click();
+        }, 1000);
+      } else {
+        recording = false;
+        shoot.classList.remove("on");
+        hint.textContent = "Enregistrement…";
+        try { rec.stop(); } catch (e) { close(); }
+      }
+    };
+
+    layer.querySelector("#recPhoto").onclick = function () {
+      if (!stream) return;
+      var w = video.videoWidth || 720, h = video.videoHeight || 1280;
+      var canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      var ctx = canvas.getContext("2d");
+      if (!ctx) return toast("Photo impossible");
+      ctx.drawImage(video, 0, 0, w, h);
+      canvas.toBlob(function (blob) {
+        if (!blob) return toast("Photo impossible");
+        var file;
+        try { file = new File([blob], "photo-" + Date.now() + ".jpg", { type: "image/jpeg" }); }
+        catch (e) { blob.name = "photo-" + Date.now() + ".jpg"; file = blob; }
+        close();
+        handlePick(file);
+      }, "image/jpeg", 0.9);
+    };
+
+    layer.querySelector("#recFlip").onclick = function () {
+      facing = facing === "environment" ? "user" : "environment";
+      openCam(facing);
+    };
+    layer.querySelector("#recClose").onclick = close;
+
+    openCam(facing);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
