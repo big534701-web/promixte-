@@ -1,3 +1,4 @@
+{"name":"promixte","version":"6.0.0","private":true,"scripts":{"start":"node server.js"}
 {
   "name": "promixte",
   "version": "6.0.0",
