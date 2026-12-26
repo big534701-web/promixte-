@@ -649,3 +649,10 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .post-media video{object-fit:contain;background:#05070f;max-height:76dvh;min-height:200px;width:100%;display:block}
 .rec-msg{background:#111a3a;color:#fff;padding:12px 14px;border-radius:12px;font-size:.82rem;line-height:1.45;margin:8px}
 .rec-msg a{color:#ffd233;font-weight:700}
+
+/* filtres dans la caméra */
+.rec-filters{position:relative;z-index:3;display:flex;gap:8px;overflow-x:auto;padding:10px 4px;scrollbar-width:none}
+.rec-filters::-webkit-scrollbar{display:none}
+.rec-f{flex:0 0 auto;border:0;border-radius:999px;padding:8px 14px;background:rgba(255,255,255,.16);color:#fff;font-size:.8rem;font-weight:600}
+.rec-f.on{background:#ffd233;color:#111}
+#recPreview{z-index:1}

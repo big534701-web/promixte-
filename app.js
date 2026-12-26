@@ -1481,6 +1481,14 @@
         '<button type="button" class="rec-round" id="recFlip">⟲</button>' +
       "</div>" +
       '<video id="recPreview" autoplay playsinline muted></video>' +
+      '<div class="rec-filters" id="recFilters">' +
+        '<button type="button" class="rec-f on" data-f="none">Original</button>' +
+        '<button type="button" class="rec-f" data-f="clair">Clair</button>' +
+        '<button type="button" class="rec-f" data-f="chaud">Chaud</button>' +
+        '<button type="button" class="rec-f" data-f="froid">Froid</button>' +
+        '<button type="button" class="rec-f" data-f="noir">N&amp;B</button>' +
+        '<button type="button" class="rec-f" data-f="vif">Vif</button>' +
+      '</div>' +
       '<div class="rec-bottom">' +
         '<button type="button" class="rec-side" id="recPhoto">Photo</button>' +
         '<button type="button" class="rec-shoot" id="recShoot"><span></span></button>' +
@@ -1549,6 +1557,44 @@
           .catch(function () { fail(err); });
       });
     }
+    var activeFilter = "none";
+    var canvas = null, ctx2d = null, loopId = null, canvasStream = null;
+    function filterCss(name) {
+      return name === "clair" ? "brightness(1.10) saturate(1.05)"
+        : name === "chaud" ? "sepia(0.28) saturate(1.25) brightness(1.04)"
+        : name === "froid" ? "hue-rotate(-12deg) saturate(1.15) brightness(1.02)"
+        : name === "noir" ? "grayscale(1) contrast(1.05)"
+        : name === "vif" ? "contrast(1.18) saturate(1.4)"
+        : "none";
+    }
+    function startCanvas() {
+      if (!video.videoWidth) return;
+      if (!canvas) canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx2d = canvas.getContext("2d");
+      if (!ctx2d) return;
+      canvasStream = canvas.captureStream ? canvas.captureStream(30) : null;
+      if (loopId) cancelAnimationFrame(loopId);
+      function loop() {
+        if (!ctx2d) return;
+        try { ctx2d.filter = filterCss(activeFilter); } catch (e) {}
+        ctx2d.drawImage(video, 0, 0, canvas.width, canvas.height);
+        loopId = requestAnimationFrame(loop);
+      }
+      loopId = requestAnimationFrame(loop);
+    }
+    video.addEventListener("loadedmetadata", startCanvas);
+    video.addEventListener("playing", function () { if (!ctx2d) startCanvas(); });
+    layer.querySelector("#recFilters").addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-f]") : null;
+      if (!b) return;
+      activeFilter = b.getAttribute("data-f");
+      [].forEach.call(layer.querySelectorAll(".rec-f"), function (x) { x.classList.remove("on"); });
+      b.classList.add("on");
+      video.style.filter = filterCss(activeFilter);
+    });
+
     function bestMime() {
       if (!window.MediaRecorder) return "";
       var list = ["video/mp4;codecs=h264", "video/mp4", "video/webm;codecs=vp9,opus",
@@ -1564,8 +1610,16 @@
       if (!recording) {
         if (!window.MediaRecorder) return toast("Enregistrement non pris en charge : filme avec l'appareil photo puis « Choisir »");
         var mime = bestMime();
+        var target = stream;
         try {
-          rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+          if (canvasStream && canvasStream.getVideoTracks().length) {
+            var tracks = canvasStream.getVideoTracks().slice();
+            stream.getAudioTracks().forEach(function (t) { tracks.push(t); });
+            target = new MediaStream(tracks);
+          }
+        } catch (e) { target = stream; }
+        try {
+          rec = mime ? new MediaRecorder(target, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(target);
         } catch (e) { return toast("Enregistrement impossible sur ce téléphone"); }
         chunks = [];
         rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
@@ -1605,6 +1659,7 @@
       canvas.width = w; canvas.height = h;
       var ctx = canvas.getContext("2d");
       if (!ctx) return toast("Photo impossible");
+      try { ctx.filter = filterCss(activeFilter); } catch (e) {}
       ctx.drawImage(video, 0, 0, w, h);
       canvas.toBlob(function (blob) {
         if (!blob) return toast("Photo impossible");
