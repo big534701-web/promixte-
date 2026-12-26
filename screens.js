@@ -428,6 +428,7 @@
       '<div class="chips">' + cats.map(function (c) {
         return '<button class="chip ' + (cat === c ? "active" : "") + '" data-action="marketCat" data-id="' + esc(c) + '">' + (c === "Tout" ? L("Tout") : esc(c)) + "</button>";
       }).join("") + "</div>" +
+      '<div class="pad" style="padding-top:0"><button class="btn primary block" data-action="go" data-route="shop">' + ico("plus") + " " + L("Vendre un article") + "</button></div>" +
       (list.length ? '<div class="products">' + list.map(productCard).join("") + "</div>" : '<div class="empty">' + L("Aucun article en vente pour l'instant.") + "</div>") +
       (count ? '<div style="height:64px"></div><button class="cart-bar" data-action="openCart"><span>' + ico("cart") + " " + count + " " + L("article(s)") + '</span><b>' + fc(PM.cartTotal()) + "</b></button>" : "");
   }
@@ -522,6 +523,62 @@
       '<button data-action="sendMessage" data-id="' + id + '">' + ico("send") + "</button></div>";
   }
 
+
+  /* ---------------- boutique ---------------- */
+  function screenShop() {
+    var shop = db.myShop;
+    var mine = db.products.filter(function (p) { return p.ownerId === (db.me && db.me.id); });
+    if (!shop) {
+      return pageHead("Ma boutique") +
+        '<div class="pad">' +
+        '<p class="small muted" style="margin:0 0 14px">Crée ta boutique pour vendre tes articles sur le Marché de ProMixte. C’est gratuit.</p>' +
+        '<div class="field"><label>Nom de la boutique</label><input id="shopName" placeholder="Ex. Chez Aline" maxlength="60"></div>' +
+        '<div class="field"><label>Présentation (facultatif)</label><input id="shopAbout" placeholder="Ce que tu vends, ton quartier" maxlength="300"></div>' +
+        '<div class="field"><label>Photo de la boutique (facultatif)</label>' +
+        '<button class="btn ghost block" data-action="shopPhoto">' + ico("camera") + " Choisir une photo</button>" +
+        '<input id="shopPhoto" type="file" accept="image/*" hidden>' +
+        '<div id="shopPhotoPrev" class="media-pick" style="margin-top:10px;min-height:0;border:0"></div></div>' +
+        '<button class="btn primary block" data-action="createShop">Créer ma boutique</button>' +
+        "</div>";
+    }
+    return pageHead(shop.name) +
+      '<div class="pad">' +
+      '<div class="note">Boutique ouverte · ' + mine.length + " article(s)</div>" +
+      '<div class="section-title">Ajouter un article</div>' +
+      '<div class="field"><label>Nom de l’article</label><input id="prName" maxlength="80" placeholder="Ex. Sac à main"></div>' +
+      '<div class="field"><label>Prix (FC)</label><input id="prPrice" inputmode="numeric" placeholder="15000"></div>' +
+      '<div class="field"><label>Catégorie</label><input id="prCat" maxlength="30" placeholder="Mode, téléphone, maison…"></div>' +
+      '<div class="field"><label>Détails (facultatif)</label><input id="prAbout" maxlength="500" placeholder="Taille, couleur, état"></div>' +
+      '<div class="field"><label>Stock disponible</label><input id="prStock" inputmode="numeric" placeholder="5"></div>' +
+      '<div class="field"><label>Photo de l’article</label>' +
+      '<button class="btn ghost block" data-action="productPhoto">' + ico("camera") + " Choisir une photo</button>" +
+      '<input id="prPhoto" type="file" accept="image/*" hidden>' +
+      '<div id="prPhotoPrev" class="media-pick" style="margin-top:10px;min-height:0;border:0"></div></div>' +
+      '<button class="btn primary block" data-action="addProduct">Publier l’article</button>' +
+      '<div class="section-title">Mes articles</div>' +
+      (mine.length ? mine.map(function (p) {
+        return '<div class="call-item">' + avatar(db.me, 44) +
+          '<div class="who"><b>' + esc(p.name) + "</b><span>" + fc(p.price) + " · " + esc(p.cat) + "</span></div>" +
+          '<button class="btn sm ghost" data-action="delProduct" data-id="' + p.id + '">Retirer</button></div>';
+      }).join("") : '<div class="empty"><b>Aucun article</b><p>Publie ton premier article pour apparaître dans le Marché.</p></div>') +
+      "</div>";
+  }
+
+  /* ---------------- conditions d'utilisation ---------------- */
+  function screenTerms() {
+    return pageHead("Conditions d’utilisation") +
+      '<div class="pad small" style="line-height:1.65;color:#3c4765">' +
+      "<p><b>1. Objet.</b> ProMixte est un réseau social et une place de marché qui met en relation des habitants de Kinshasa : publications, vidéos, messages, appels, vente d’articles et de plats, courses de moto.</p>" +
+      "<p><b>2. Compte.</b> Tu dois donner un prénom, un nom et un numéro de téléphone exacts. Un compte par personne. Tu es responsable de la confidentialité de ton mot de passe et de tout ce qui est publié depuis ton compte.</p>" +
+      "<p><b>3. Contenus interdits.</b> Sont interdits : contenus violents, haineux, sexuels impliquant des mineurs, harcèlement, usurpation d’identité, escroquerie, vente de produits illégaux, contrefaçons, armes, drogues, espèces protégées.</p>" +
+      "<p><b>4. Ventes.</b> Le vendeur décrit loyalement son article, son prix et son stock. L’acheteur paie le prix affiché. ProMixte facilite la mise en relation et ne garantit pas la qualité d’un article : vérifie avant de payer, conserve la preuve de paiement, signale tout problème.</p>" +
+      "<p><b>5. Modération.</b> L’administrateur peut suspendre un compte ou retirer un contenu qui enfreint ces règles, sans préavis en cas de danger pour les personnes.</p>" +
+      "<p><b>6. Responsabilité.</b> Les propos publiés engagent leur auteur. ProMixte ne peut être tenu responsable des transactions conclues entre utilisateurs.</p>" +
+      "<p><b>7. Suppression.</b> Tu peux supprimer ton compte à tout moment depuis Paramètres. La suppression est définitive.</p>" +
+      "<p><b>8. Contact.</b> Pour toute question : l’administrateur de ProMixte, via l’onglet Aide.</p>" +
+      "<p class=\"muted\">Dernière mise à jour : décembre 2026.</p></div>";
+  }
+
   /* ---------------- réglages ---------------- */
   function screenSettings() {
     var fonts = [[0.92, "Petit"], [1, "Normal"], [1.12, "Grand"]];
@@ -547,6 +604,7 @@
       '<div class="section-title">' + L("Aide") + "</div>" +
       '<button class="rowlink" data-action="go" data-route="help"><span class="lbl">' + L("Aide") + "</span>" + ico("chevR") + "</button>" +
       '<button class="rowlink" data-action="go" data-route="policy"><span class="lbl">' + L("Politique de confidentialité") + "</span>" + ico("chevR") + "</button>" +
+      '<button class="rowlink" data-action="go" data-route="terms"><span class="lbl">' + L("Conditions d’utilisation") + "</span>" + ico("chevR") + "</button>" +
       '<button class="rowlink" data-action="go" data-route="about"><span class="lbl">' + L("À propos") + "</span>" + ico("chevR") + "</button>" +
       '<div class="section-title">' + L("Compte") + "</div>" +
       '<button class="rowlink" data-action="addAccount"><span class="lbl">' + L("Ajouter un autre compte") + "</span>" + ico("chevR") + "</button>" +
@@ -698,11 +756,21 @@
 
   function screenPolicy() {
     return pageHead("Politique de confidentialité") +
-      '<div class="pad small" style="line-height:1.6;color:#3c4765">' +
-      "<p><b>Données stockées.</b> Cette application de démonstration enregistre tes publications, commandes, messages et réglages dans le stockage local de ton navigateur. Rien n'est envoyé à un serveur.</p>" +
-      "<p><b>Partage.</b> Aucune donnée n'est partagée avec un tiers. Les illustrations et les comptes affichés sont fictifs.</p>" +
-      "<p><b>Suppression.</b> « Supprimer le compte » efface toutes les données locales et rétablit l'application à son état initial.</p>" +
-      "<p><b>Contact.</b> Pour une version multi-utilisateurs, un backend et une politique de confidentialité adaptée sont nécessaires.</p></div>";
+      '<div class="pad small" style="line-height:1.65;color:#3c4765">' +
+      "<p><b>Qui traite tes données.</b> ProMixte, Kinshasa, République démocratique du Congo. L’administrateur de l’application est responsable du traitement.</p>" +
+      "<p><b>Données collectées.</b> Identité (prénom, nom, date de naissance), téléphone, e-mail si tu le donnes, ville, commune, adresse ; photo de profil ; publications, vidéos, stories, commentaires, messages et notes vocales ; articles et commandes ; données techniques (date de connexion, adresse IP).</p>" +
+      "<p><b>Pourquoi.</b> Créer et sécuriser ton compte, afficher tes contenus, permettre les messages et les appels, gérer les ventes et les commandes, modérer les contenus, répondre à tes demandes.</p>" +
+      "<p><b>Base légale.</b> Ton consentement lors de l’inscription, et l’exécution du service que tu utilises.</p>" +
+      "<p><b>Où sont stockées les données.</b> Sur le serveur de l’application et, pour la base de données et les fichiers (photos, vidéos, notes vocales), chez notre hébergeur Supabase, protégé par une clé privée connue du seul serveur.</p>" +
+      "<p><b>Mots de passe.</b> Jamais stockés en clair : ils sont transformés par un algorithme de hachage (scrypt) et ne peuvent pas être relus, même par l’administrateur.</p>" +
+      "<p><b>Qui voit quoi.</b> Ton profil, tes publications et tes articles sont visibles par les autres utilisateurs. Tes messages et tes notes vocales ne sont visibles que par toi et ton destinataire. Ton numéro n’est pas affiché publiquement.</p>" +
+      "<p><b>Partage.</b> Aucune donnée n’est vendue. Aucun partage avec un tiers publicitaire.</p>" +
+      "<p><b>Durée de conservation.</b> Tant que ton compte existe. À la suppression du compte, tes données sont effacées du serveur.</p>" +
+      "<p><b>Tes droits.</b> Accéder à tes données, les corriger, les exporter (Administration → Sauvegarder), supprimer ton compte depuis Paramètres, ou demander une correction à l’administrateur.</p>" +
+      "<p><b>Sécurité.</b> Connexion chiffrée (HTTPS), sessions par jeton, limitation des tentatives de connexion, protection du compte administrateur.</p>" +
+      "<p><b>Enfants.</b> L’application est réservée aux personnes de 15 ans et plus.</p>" +
+      "<p><b>Contact.</b> L’administrateur de ProMixte, via l’onglet Aide.</p>" +
+      "<p class=\"muted\">Dernière mise à jour : décembre 2026.</p></div>";
   }
 
   function screenAbout() {
@@ -858,6 +926,8 @@
     sell: screenSell,
     help: screenHelp,
     policy: screenPolicy,
+    terms: screenTerms,
+    shop: screenShop,
     about: screenAbout,
     wallet: screenWallet,
     payments: screenPayments,

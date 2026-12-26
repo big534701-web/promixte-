@@ -66,6 +66,8 @@
   function applyFont() {
     document.documentElement.style.setProperty("--font-scale", db.settings.font || 1);
   }
+  var shopPhotoUrl = null;
+  var productPhotoUrl = null;
   var recState = { on: false, rec: null, stream: null, chunks: [], started: 0 };
   function resetRec() {
     recState.on = false;
@@ -775,6 +777,37 @@
         toast("Autorise le micro pour enregistrer un vocal");
       });
     },
+    shopPhoto: function () { var i = PM.$("#shopPhoto"); if (i) i.click(); },
+    productPhoto: function () { var i = PM.$("#prPhoto"); if (i) i.click(); },
+    createShop: function () {
+      var name = ((PM.$("#shopName") || {}).value || "").trim();
+      var about = ((PM.$("#shopAbout") || {}).value || "").trim();
+      if (name.length < 3) return toast("Nom de la boutique : 3 caractères minimum");
+      if (!PM.cloud || !PM.cloud.createShop) return toast("Serveur requis");
+      toast("Création de la boutique…");
+      PM.cloud.createShop(name, about, shopPhotoUrl)
+        .then(function () { toast("Boutique créée"); shopPhotoUrl = null; })
+        .catch(function (e) { toast(e.message); });
+    },
+    addProduct: function () {
+      var name = ((PM.$("#prName") || {}).value || "").trim();
+      var price = Number(((PM.$("#prPrice") || {}).value || "0").replace(/\s/g, ""));
+      var cat = ((PM.$("#prCat") || {}).value || "").trim();
+      var about = ((PM.$("#prAbout") || {}).value || "").trim();
+      var stock = Number(((PM.$("#prStock") || {}).value || "0").replace(/\s/g, ""));
+      if (name.length < 3) return toast("Nom de l’article : 3 caractères minimum");
+      if (!(price > 0)) return toast("Entre un prix");
+      if (!PM.cloud || !PM.cloud.addProduct) return toast("Serveur requis");
+      toast("Publication de l’article…");
+      PM.cloud.addProduct({ name: name, price: price, cat: cat, about: about, stock: stock, photo: productPhotoUrl })
+        .then(function () { toast("Article publié sur le Marché"); productPhotoUrl = null; })
+        .catch(function (e) { toast(e.message); });
+    },
+    delProduct: function (el) {
+      if (!PM.cloud || !PM.cloud.deleteProduct) return;
+      PM.cloud.deleteProduct(el.dataset.id).then(function () { toast("Article retiré"); })
+        .catch(function (e) { toast(e.message); });
+    },
     sendMessage: function (el) {
       var id = el.dataset.id;
       var input = PM.$("#chatText");
@@ -1169,6 +1202,18 @@
     fn(el, e);
   });
 
+  document.addEventListener("error", function (e) {
+    var el = e.target;
+    if (!el || el.tagName !== "VIDEO" || !el.getAttribute("src")) return;
+    var host = el.parentNode;
+    if (!host || host.querySelector(".vid-fail")) return;
+    var box = document.createElement("div");
+    box.className = "vid-fail";
+    box.innerHTML = "Cette vidéo ne peut pas être lue par ce navigateur (format HEVC/H.265 ou fichier abîmé). " +
+      '<a href="' + el.getAttribute("src") + '" target="_blank" rel="noopener">Ouvrir la vidéo</a>';
+    host.appendChild(box);
+  }, true);
+
   document.addEventListener("input", function (e) {
     if (e.target && e.target.id === "searchInput") {
       ui.query = e.target.value;
@@ -1187,6 +1232,19 @@
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target && (e.target.id === "shopPhoto" || e.target.id === "prPhoto")) {
+      var img = e.target.files && e.target.files[0];
+      if (!img || !PM.cloud || !PM.cloud.uploadFile) return;
+      toast("Envoi de la photo…");
+      PM.cloud.uploadFile(img).then(function (info) {
+        var isShop = e.target.id === "shopPhoto";
+        if (isShop) shopPhotoUrl = info.url; else productPhotoUrl = info.url;
+        var prev = PM.$(isShop ? "#shopPhotoPrev" : "#prPhotoPrev");
+        if (prev) prev.innerHTML = '<img src="' + info.url + '" style="width:100%;border-radius:14px">';
+        toast("Photo prête");
+      }).catch(function (err) { toast(err.message || "Envoi impossible"); });
+      return;
+    }
     if (e.target && ["pubFile", "pubVideo", "pubCamera", "pubCameraVideo"].indexOf(e.target.id) > -1) {
       handlePick(e.target.files && e.target.files[0]);
     }
@@ -1314,7 +1372,19 @@
         video.srcObject = st;
         var p = video.play();
         if (p && p.catch) p.catch(function () {});
-      }).catch(fail);
+      }).catch(function (err) {
+        var name = (err && err.name) || "";
+        if (name !== "NotAllowedError" && name !== "NotFoundError") return fail(err);
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: mode }, audio: false })
+          .then(function (st) {
+            stream = st;
+            video.srcObject = st;
+            var p = video.play();
+            if (p && p.catch) p.catch(function () {});
+            toast("Vidéo sans son : micro non autorisé");
+          })
+          .catch(function () { fail(err); });
+      });
     }
     function bestMime() {
       if (!window.MediaRecorder) return "";

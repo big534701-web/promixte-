@@ -104,13 +104,14 @@ const DEMO_PHONES = ["0810000000", "0810000001", "0810000002", "0810000003", "08
 function emptyDb() {
   return {
     seedVersion: 2, users: [], posts: [], stories: [], reels: [], products: [], dishes: [],
-    messages: [], orders: [], follows: [], transactions: [], calls: [],
+    messages: [], orders: [], follows: [], transactions: [], calls: [], shops: [],
     sessions: {}, payments: [], campaigns: [], audit: []
   };
 }
 function seed() { return emptyDb(); }
 
 function migrateDb(d) {
+  if (!Array.isArray(d.shops)) d.shops = [];
   if (!d.seedVersion || d.seedVersion < 2) {
     const demo = new Set(DEMO_PHONES);
     const gone = new Set((d.users || []).filter((u) => demo.has(digits(u.phone)) || u.seed).map((u) => u.id));
@@ -370,10 +371,20 @@ function stateFor(meId) {
     posts: db.posts.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => mapPost(p, meId)),
     reels: db.reels.map((r) => mapReel(r, meId)),
     stories: db.stories.filter((x) => !x.createdAt || now() - x.createdAt < 24 * 3600 * 1000),
+    shops: (db.shops || []).map((sh) => ({
+      id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null,
+      ownerId: sh.ownerId, owner: sh.ownerId && userById(sh.ownerId) ? userById(sh.ownerId).name : "",
+      items: db.products.filter((x) => x.shopId === sh.id).length
+    })),
+    myShop: (() => {
+      const sh = (db.shops || []).find((x) => x.ownerId === meId);
+      return sh ? { id: sh.id, name: sh.name, about: sh.about || "", photo: sh.photo || null } : null;
+    })(),
     products: db.products.map((p) => ({
       id: p.id, name: p.name, price: p.price, cat: p.cat, art: p.art, seed: p.seed, media: p.media || null,
       seller: p.ownerId && userById(p.ownerId) ? userById(p.ownerId).name : p.seller,
-      commune: p.commune, ownerId: p.ownerId || null
+      commune: p.commune, ownerId: p.ownerId || null,
+      shopId: p.shopId || null, about: p.about || "", stock: p.stock || 0
     })),
     dishes: db.dishes.map((d) => ({
       id: d.id, name: d.name, price: d.price, prep: d.prep, art: d.art, seed: d.seed, media: d.media || null,
@@ -708,11 +719,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "8.0.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "8.1.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "8.0.0",
+      ok: true, app: "promixte", users: db.users.length, version: "8.1.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1138,6 +1149,52 @@ async function handleApi(req, res, url) {
     if (err) return fail(res, 400, err);
     saveDb(); broadcast();
     return json(res, 200, { state: stateFor(user.id) });
+  }
+
+  if (p === "/api/shop" && method === "POST") {
+    const body = await readBody(req);
+    const name = clamp(body.name, 60).trim();
+    const about = clamp(body.about, 300).trim();
+    const photo = typeof body.photo === "string" ? uploadRef(body.photo) : null;
+    if (name.length < 3) return fail(res, 400, "Nom de la boutique : 3 caractères minimum");
+    db.shops = db.shops || [];
+    if (db.shops.some((x) => x.ownerId === user.id)) return fail(res, 409, "Tu as déjà une boutique");
+    const shop = { id: uid("sh"), ownerId: user.id, name, about, photo, at: now() };
+    db.shops.push(shop);
+    saveDb(); broadcast();
+    return json(res, 201, { shop });
+  }
+
+  if (p === "/api/products" && method === "POST") {
+    const body = await readBody(req);
+    const name = clamp(body.name, 80).trim();
+    const price = Math.max(0, Math.round(Number(body.price) || 0));
+    const cat = clamp(body.cat, 30).trim() || "Divers";
+    const about = clamp(body.about, 500).trim();
+    const stock = Math.max(0, Math.min(9999, Math.round(Number(body.stock) || 0)));
+    const photo = typeof body.photo === "string" ? uploadRef(body.photo) : null;
+    if (name.length < 3) return fail(res, 400, "Nom de l'article : 3 caractères minimum");
+    if (price <= 0) return fail(res, 400, "Prix invalide");
+    const shop = (db.shops || []).find((x) => x.ownerId === user.id);
+    const product = {
+      id: uid("pr"), name, price, cat, about, stock,
+      media: photo ? { url: photo, type: "image" } : null,
+      ownerId: user.id, shopId: shop ? shop.id : null,
+      seller: user.name, commune: user.commune || "", at: now()
+    };
+    db.products.push(product);
+    saveDb(); broadcast();
+    return json(res, 201, { product: { id: product.id, name, price, cat } });
+  }
+
+  if (p.startsWith("/api/products/") && method === "DELETE") {
+    const id = p.slice("/api/products/".length);
+    const i = db.products.findIndex((x) => x.id === id);
+    if (i < 0) return fail(res, 404, "Article introuvable");
+    if (db.products[i].ownerId !== user.id) return fail(res, 403, "Cet article ne t'appartient pas");
+    db.products.splice(i, 1);
+    saveDb(); broadcast();
+    return json(res, 200, { ok: true });
   }
 
   if (p === "/api/messages" && method === "POST") {

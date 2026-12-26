@@ -431,6 +431,21 @@
     if (el) el.remove();
   }
 
+  cloud.uploadFile = upload;
+
+  cloud.createShop = function (name, about, photo) {
+    return api("/shop", { method: "POST", body: { name: name, about: about, photo: photo } })
+      .then(function () { return refresh(); });
+  };
+
+  cloud.addProduct = function (data) {
+    return api("/products", { method: "POST", body: data }).then(function () { return refresh(); });
+  };
+
+  cloud.deleteProduct = function (id) {
+    return api("/products/" + id, { method: "DELETE" }).then(function () { return refresh(); });
+  };
+
   cloud.sendAudio = function (to, file, seconds) {
     return upload(file).then(function (info) {
       return api("/messages", { method: "POST", body: { to: to, audio: info.url, duration: seconds } });

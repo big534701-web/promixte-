@@ -639,3 +639,6 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .chat-input .mic{background:#eef1f8;color:#2b3a5f}
 .chat-input .mic.recording{background:#e11d48;color:#fff;animation:pulseMic 1s infinite}
 @keyframes pulseMic{0%,100%{opacity:1}50%{opacity:.55}}
+
+.vid-fail{margin:8px;padding:12px 14px;border-radius:12px;background:#fdeceb;color:#8f1d14;font-size:.8rem;line-height:1.45}
+.vid-fail a{color:#8f1d14;font-weight:700;text-decoration:underline}
