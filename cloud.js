@@ -48,6 +48,9 @@
   }
 
   function upload(file) {
+    if (file && file.size > 4 * 1024 * 1024) {
+      toast("Envoi en cours… " + Math.round(file.size / (1024 * 1024)) + " Mo, ne ferme pas l'application");
+    }
     var headers = {};
     if (token) headers.authorization = "Bearer " + token;
     headers["content-type"] = file.type || "application/octet-stream";
@@ -171,10 +174,10 @@
     toast(message);
   }
 
-  function openSetup() {
+  function openSetup(requireKey) {
     var box = authBox(
       '<div class="modal" style="max-height:92dvh;overflow:auto">' +
-        '<h3 style="margin-bottom:4px">Configuration administrateur</h3>' +
+        '<h3 style="margin-bottom:4px">Configuration administrateur <span class="tiny muted">v' + PM.VERSION + '</span></h3>' +
         '<p style="margin-bottom:12px">Premier démarrage : crée le compte administrateur avec ton identité complète. Ce compte ne peut pas être supprimé depuis l’application.</p>' +
         '<div id="setupFields">' +
           field("stFirst", "Prénom", "text", 'autocomplete="given-name"') +
@@ -186,13 +189,35 @@
           field("stAddress", "Adresse", "text", 'autocomplete="street-address"') +
           field("stBirth", "Date de naissance", "date") +
           field("stPass", "Mot de passe (8 caractères minimum)", "password", 'autocomplete="new-password"') +
-          field("stKey", "Code de configuration", "text", 'autocomplete="one-time-code" placeholder="Dans les logs Render ou ADMIN_SETUP_KEY"') +
+          field("stPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"') +
         "</div>" +
         '<div id="authError" class="tiny" style="color:#c0281c;min-height:16px;margin-bottom:8px"></div>' +
         '<button type="button" class="btn primary block" id="authSubmit">Créer le compte administrateur</button>' +
+        '<button type="button" class="btn ghost block" id="setupRestore" style="margin-top:8px">Restaurer une sauvegarde</button>' +
       "</div>"
     );
     var submit = $("#authSubmit"), errBox = $("#authError");
+    var restoreBtn = $("#setupRestore");
+    if (restoreBtn) restoreBtn.onclick = function () {
+      var input = document.createElement("input");
+      input.type = "file";
+      input.accept = "application/json,.json";
+      input.onchange = function () {
+        var f = input.files && input.files[0];
+        if (!f) return;
+        restoreBtn.disabled = true;
+        restoreBtn.textContent = "Restauration…";
+        cloud.restore(f).then(function (r) {
+          toast("Sauvegarde restaurée : " + r.users + " comptes");
+          setTimeout(function () { location.reload(); }, 1000);
+        }).catch(function (err) {
+          restoreBtn.disabled = false;
+          restoreBtn.textContent = "Restaurer une sauvegarde";
+          errBox.textContent = err.message;
+        });
+      };
+      input.click();
+    };
 
     function run() {
       var payload = {
@@ -205,9 +230,11 @@
         address: ($("#stAddress") || {}).value || "",
         birth: ($("#stBirth") || {}).value || "",
         password: ($("#stPass") || {}).value || "",
-        setupKey: ($("#stKey") || {}).value || ""
+        passwordConfirm: ($("#stPass2") || {}).value || ""
       };
       errBox.textContent = "";
+      if (payload.password.length < 8) { errBox.textContent = "Mot de passe : 8 caractères minimum"; return; }
+      if (payload.password !== payload.passwordConfirm) { errBox.textContent = "Les deux mots de passe ne correspondent pas"; return; }
       submit.disabled = true;
       submit.textContent = "Création…";
       api("/setup", { method: "POST", body: payload }).then(function (data) {
@@ -266,7 +293,8 @@
           field("authCommune", "Commune", "text") +
           field("authAddress", "Adresse", "text", 'autocomplete="street-address"') +
           field("authBirth", "Date de naissance", "date") +
-          field("authPass", "Mot de passe (8 caractères minimum)", "password", 'autocomplete="new-password"');
+          field("authPass", "Mot de passe (8 caractères minimum)", "password", 'autocomplete="new-password"') +
+          field("authPass2", "Confirme le mot de passe", "password", 'autocomplete="new-password"');
       }
     }
 
@@ -280,6 +308,7 @@
       var login = ($("#authLogin") || {}).value || "";
       var pass = ($("#authPass") || {}).value || "";
       var payload = { password: pass };
+      var pass2 = ($("#authPass2") || {}).value || "";
       var path = "/login";
       if (current === "login") {
         payload.login = login;
@@ -292,10 +321,15 @@
         payload.commune = ($("#authCommune") || {}).value || "";
         payload.address = ($("#authAddress") || {}).value || "";
         payload.birth = ($("#authBirth") || {}).value || "";
+        payload.passwordConfirm = pass2;
         path = "/register";
         login = payload.phone;
       }
       errBox.textContent = "";
+      if (current === "register") {
+        if (pass.length < 8) { errBox.textContent = "Mot de passe : 8 caractères minimum"; return; }
+        if (pass !== pass2) { errBox.textContent = "Les deux mots de passe ne correspondent pas"; return; }
+      }
       busy(true);
       api(path, { method: "POST", body: payload }).then(function (data) {
         try { window.localStorage.setItem("promixte.lastLogin", String(login)); } catch (e) {}
@@ -438,159 +472,4 @@
             amount: l.price * l.qty, sellerName: l.seller, art: l.art, seed: l.seed,
             payment: PM.ui.payMethod
           }
-        }).catch(function () {});
-      })).then(function () { refresh(true).catch(function () {}); });
-    });
-    function pushOrder(orig, el, e) {
-      orig(el, e);
-      var o = lastLocalOrder();
-      if (!o) return;
-      api("/orders", {
-        method: "POST",
-        body: {
-          kind: o.kind, title: o.title, detail: o.detail, amount: o.amount,
-          sellerName: o.seller, art: o.art, seed: o.seed, payment: PM.ui.payMethod
-        }
-      }).then(function (data) { applyState(data.state); PM.render(); })
-        .catch(function (err) { toast(err.message); refresh(true).catch(function () {}); });
-    }
-    patch("orderDish", pushOrder);
-    patch("orderNow", pushOrder);
-    patch("buyProduct", pushOrder);
-    patch("chooseRide", pushOrder);
-    patch("requestRide", pushOrder);
-    patch("saveProfile", function (orig) {
-      var picked = PM.ui.pick;
-      var file = picked && picked.file;
-      orig();
-      var me = PM.db.me;
-      var chain = file ? upload(file) : Promise.resolve(null);
-      chain.then(function (media) {
-        return api("/profile", {
-          method: "POST",
-          body: {
-            name: me.name, firstName: me.firstName, lastName: me.lastName,
-            handle: me.handle, bio: me.bio, phone: me.phone, email: me.email,
-            city: me.city, commune: me.commune, address: me.address,
-            birth: me.birth, photo: media ? media.url : undefined
-          }
-        });
-      }).then(function (data) { applyState(data.state); PM.render(); toast("Profil synchronisé"); })
-        .catch(function (err) { toast(err.message); });
-    });
-    patch("startCall", function (orig, el) {
-      orig(el);
-      api("/calls", { method: "POST", body: { to: el.dataset.id, mode: el.dataset.mode || "audio", dir: "out" } }).catch(function () {});
-    });
-    patch("confirmDelete", function () {
-      api("/me", { method: "DELETE" }).then(function () {
-        setToken(null);
-        window.location.reload();
-      }).catch(function (err) { toast(err.message); });
-    });
-    patch("confirmLogout", function () {
-      api("/logout", { method: "POST" }).catch(function () {}).then(function () {
-        setToken(null);
-        window.location.reload();
-      });
-    });
-    patch("confirmDelete", function () {
-      api("/me", { method: "DELETE" }).catch(function () {}).then(function () {
-        setToken(null);
-        try { window.localStorage.removeItem("promixte.v1"); } catch (e) {}
-        window.location.reload();
-      });
-    });
-  }
-
-  /* ---------------- démarrage ---------------- */
-  function registerSW() {
-    if (!("serviceWorker" in navigator)) return;
-    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    navigator.serviceWorker.register("/sw.js").catch(function () {});
-  }
-
-  function openEntry() {
-    return fetch("/api/setup/status", { cache: "no-store" })
-      .then(function (r) { return r.json(); })
-      .then(function (d) { if (d && d.needsSetup) openSetup(); else openAuth(); })
-      .catch(function () { openAuth(); });
-  }
-
-  cloud.adminUsers = null;
-  function loadAdmin() {
-    if (!token) return Promise.resolve();
-    return api("/admin/users").then(function (data) {
-      cloud.adminUsers = data.users || [];
-    }).catch(function () { cloud.adminUsers = null; });
-  }
-  cloud.loadAdmin = loadAdmin;
-  cloud.setUserStatus = function (id, status) {
-    return api("/admin/users/" + id + "/status", { method: "POST", body: { status: status } })
-      .then(function (data) { cloud.adminUsers = data.users || []; PM.render(); toast("Statut mis à jour"); });
-  };
-  cloud.deleteUser = function (id) {
-    return api("/admin/users/" + id, { method: "DELETE" })
-      .then(function (data) { cloud.adminUsers = data.users || []; PM.render(); toast("Compte supprimé"); });
-  };
-
-  cloud.start = function () {
-    if (location.protocol === "file:") return Promise.resolve(false);
-    return fetch("/api/health", { cache: "no-store" })
-      .then(function (res) { return res.ok ? res.json() : null; })
-      .then(function (data) {
-        if (!data || data.app !== "promixte") return false;
-        cloud.on = true;
-        patchActions();
-        registerSW();
-        PM.render();
-        return fetch("/api/setup/status", { cache: "no-store" })
-          .then(function (r) { return r.json(); })
-          .then(function (setup) {
-            if (setup && setup.needsSetup) { openSetup(); return true; }
-            if (!token) { openAuth(); return true; }
-            return refresh(true).then(function () {
-              return loadProviders();
-            }).then(function () {
-              connect();
-              handlePaymentReturn();
-              PM.render();
-              if (cloud.user && cloud.user.role === "admin") loadAdmin();
-              return true;
-            }).catch(function () {
-              setToken(null);
-              openEntry();
-              return true;
-            });
-          });
-      })
-      .catch(function () { return false; });
-  };
-
-  cloud.cardCheckout = function (orderId) {
-    return api("/payments/checkout", { method: "POST", body: { orderId: orderId } });
-  };
-  cloud.topup = function (amount) {
-    return api("/wallet/topup", { method: "POST", body: { amount: amount } }).then(function (data) {
-      applyState(data.state); PM.render();
-    });
-  };
-  cloud.payOrder = function (id, method) {
-    return api("/orders/" + id + "/pay", { method: "POST", body: { method: method || "wallet" } }).then(function (data) {
-      applyState(data.state); PM.render();
-    });
-  };
-
-  // notifications navigateur (page ouverte)
-  function notify() {
-    try {
-      if (!("Notification" in window) || Notification.permission !== "granted") return;
-      if (!document.hidden) return;
-      new Notification("ProMixte", { body: "Nouvelle activité sur ton compte", tag: "promixte" });
-    } catch (e) {}
-  }
-
-  cloud.state = applyState;
-  cloud.refresh = refresh;
-  cloud.openAuth = openAuth;
-})();
+        }).catch(function 
