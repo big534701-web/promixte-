@@ -199,6 +199,7 @@
     if (data.state) applyState(data.state);
     var layer = $("#authLayer");
     if (layer) layer.remove();
+    rememberAccount(cloud.user, data.token);
     loadProviders().then(function () {
       PM.render();
       handlePaymentReturn();
@@ -287,10 +288,13 @@
       "</div>" +
       '<div id="authFields"></div>' +
       '<div id="authError" class="auth-error"></div>' +
-      '<button type="button" class="btn primary block" id="authSubmit">Entrer</button>'
+      '<button type="button" class="btn primary block" id="authSubmit">Entrer</button>' +
+      '<button type="button" class="auth-link" id="authForgot">Mot de passe oublié ?</button>'
     );
 
     var current = mode || "login";
+    var forgot = $("#authForgot");
+    if (forgot) forgot.onclick = function () { cloud.forgotPassword(); };
     var tabLogin = $("#tabLogin"), tabRegister = $("#tabRegister");
     var fields = $("#authFields"), errBox = $("#authError"), submit = $("#authSubmit");
 
@@ -390,7 +394,188 @@
     return PM.db.orders && PM.db.orders[0];
   }
 
+
+  /* ---------------- partage ---------------- */
+  function shareLink(id) {
+    var base = location.origin + "/";
+    return id ? base + "#p-" + id : base;
+  }
+
+  function overlay(inner, cls) {
+    var old = document.getElementById("pmOverlay");
+    if (old) old.remove();
+    var box = document.createElement("div");
+    box.id = "pmOverlay";
+    box.className = "pm-overlay" + (cls ? " " + cls : "");
+    box.innerHTML = '<div class="pm-sheet">' + inner + "</div>";
+    box.addEventListener("click", function (e) { if (e.target === box) box.remove(); });
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function closeOverlay() {
+    var el = document.getElementById("pmOverlay");
+    if (el) el.remove();
+  }
+
+  cloud.sharePost = function (post) {
+    var link = shareLink(post && post.id);
+    var text = "Regarde sur ProMixte : " + link;
+    var box = overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Partager</h3>' +
+      '<button class="pm-row" data-share="copy">Copier le lien</button>' +
+      '<a class="pm-row" data-share="wa" target="_blank" rel="noopener">WhatsApp</a>' +
+      '<a class="pm-row" data-share="fb" target="_blank" rel="noopener">Facebook</a>' +
+      '<a class="pm-row" data-share="tg" target="_blank" rel="noopener">Telegram</a>' +
+      '<button class="pm-row" data-share="native">Autres applications</button>' +
+      '<button class="pm-row pm-cancel" data-share="cancel">Annuler</button>'
+    );
+    box.querySelector('[data-share="wa"]').href = "https://wa.me/?text=" + encodeURIComponent(text);
+    box.querySelector('[data-share="fb"]').href = "https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(link);
+    box.querySelector('[data-share="tg"]').href = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("ProMixte");
+    box.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("[data-share]") : null;
+      if (!btn) return;
+      var what = btn.getAttribute("data-share");
+      if (what === "cancel") { closeOverlay(); return; }
+      if (what === "copy") {
+        var done = function () { toast("Lien copié"); closeOverlay(); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(done, function () { toast("Copie impossible"); });
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = link;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(); } catch (err) { toast(link); }
+          ta.remove();
+        }
+        return;
+      }
+      if (what === "native") {
+        if (navigator.share) {
+          navigator.share({ title: "ProMixte", text: "Regarde sur ProMixte", url: link }).catch(function () {});
+          closeOverlay();
+        } else {
+          toast("Copie le lien depuis « Copier le lien »");
+        }
+        return;
+      }
+      closeOverlay();
+    });
+  };
+
+  /* ---------------- comptes multiples ---------------- */
+  var ACCOUNTS_KEY = "promixte.accounts";
+
+  function readAccounts() {
+    try {
+      var raw = window.localStorage.getItem(ACCOUNTS_KEY);
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+
+  function writeAccounts(list) {
+    try { window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list.slice(0, 5))); } catch (e) {}
+  }
+
+  function rememberAccount(user, tok) {
+    if (!user || !tok) return;
+    var list = readAccounts().filter(function (a) { return a.id !== user.id; });
+    list.unshift({ id: user.id, name: user.name || user.handle || "Compte", token: tok });
+    writeAccounts(list);
+  }
+
+  cloud.accounts = readAccounts;
+
+  cloud.switchAccount = function (id) {
+    var list = readAccounts();
+    var target = null;
+    list.forEach(function (a) { if (a.id === id) target = a; });
+    if (!target) return Promise.reject(new Error("Compte introuvable sur cet appareil"));
+    setToken(target.token);
+    return refresh(false).then(function () { closeOverlay(); location.reload(); });
+  };
+
+  cloud.openAccounts = function () {
+    var list = readAccounts();
+    var me = cloud.user || {};
+    var rows = list.map(function (a) {
+      var current = a.id === me.id;
+      return '<button class="pm-row" data-acc="' + a.id + '">' + (current ? "✓ " : "") + a.name + "</button>";
+    }).join("");
+    var box = overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Comptes</h3>' +
+      (rows || '<p class="pm-empty">Aucun autre compte enregistré.</p>') +
+      '<button class="pm-row" data-acc="new">+ Ajouter un autre compte</button>' +
+      '<button class="pm-row pm-danger" data-acc="out">Se déconnecter de ce compte</button>' +
+      '<button class="pm-row pm-cancel" data-acc="cancel">Annuler</button>'
+    );
+    box.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("[data-acc]") : null;
+      if (!btn) return;
+      var what = btn.getAttribute("data-acc");
+      if (what === "cancel") return closeOverlay();
+      if (what === "new") {
+        setToken(null);
+        try { window.localStorage.removeItem("promixte.token"); } catch (err) {}
+        closeOverlay();
+        location.hash = "";
+        openAuth("login");
+        toast("Connecte-toi avec l'autre compte");
+        return;
+      }
+      if (what === "out") {
+        setToken(null);
+        closeOverlay();
+        location.reload();
+        return;
+      }
+      cloud.switchAccount(what).catch(function (err) { toast(err.message); });
+    });
+  };
+
+  /* ---------------- mot de passe oublié ---------------- */
+  cloud.forgotPassword = function () {
+    overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Mot de passe oublié</h3>' +
+      '<p class="pm-text">Les mots de passe sont chiffrés : personne ne peut les relire, pas même l’administrateur. ' +
+      'Demande à l’administrateur de ProMixte de définir un nouveau mot de passe pour toi : ' +
+      'il le fait depuis Administration → « Nouveau mot de passe », et tu pourras te connecter aussitôt.</p>' +
+      '<button class="pm-row pm-cancel" data-close="1">Fermer</button>'
+    ).addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest("[data-close]")) closeOverlay();
+    });
+  };
+
   function patchActions() {
+    patch("share", function (orig, el) {
+      var post = PM.postById ? PM.postById(el.dataset.id) : null;
+      cloud.sharePost(post || { id: el.dataset.id });
+    });
+    patch("addAccount", function () { cloud.openAccounts(); });
+    patch("deleteAccount", function () {
+      overlay(
+        '<div class="pm-grab"></div>' +
+        '<h3 class="pm-title">Supprimer le compte</h3>' +
+        '<p class="pm-text">Cette action est définitive : ton compte, tes publications, tes messages et tes commandes seront supprimés pour tout le monde.</p>' +
+        '<button class="pm-row pm-danger" data-del="yes">Supprimer définitivement</button>' +
+        '<button class="pm-row pm-cancel" data-del="no">Annuler</button>'
+      ).addEventListener("click", function (e) {
+        var btn = e.target.closest ? e.target.closest("[data-del]") : null;
+        if (!btn) return;
+        if (btn.getAttribute("data-del") === "no") return closeOverlay();
+        api("/me", { method: "DELETE" }).then(function () {
+          setToken(null);
+          try { window.localStorage.removeItem(ACCOUNTS_KEY); } catch (err) {}
+          location.reload();
+        }).catch(function (err) { closeOverlay(); toast(err.message); });
+      });
+    });
     patch("like", function (orig, el) {
       orig(el);
       afterState(api("/posts/" + el.dataset.id + "/like", { method: "POST" }));

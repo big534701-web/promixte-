@@ -408,13 +408,16 @@
       '<div class="chips" id="pickFilters" style="padding:8px 0;flex-wrap:wrap">' + filterChips() + "</div>" +
       '<div id="pickTrim"></div>' +
       '<div class="row" style="gap:6px;flex-wrap:wrap">' +
-        '<button class="btn ghost sm" data-action="pickMedia" data-id="file">' + ico("image") + " " + L("Galerie") + "</button>" +
+        '<button class="btn ghost sm" data-action="pickMedia" data-id="photo">' + ico("image") + " " + L("Photos") + "</button>" +
+        '<button class="btn ghost sm" data-action="pickMedia" data-id="video">' + ico("video") + " " + L("Vidéos") + "</button>" +
         '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
         '<button class="btn ghost sm" data-action="rotateMedia">' + ico("refresh") + " " + L("Pivoter") + "</button>" +
         '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
       "</div>" +
-      '<input id="pubFile" type="file" accept="image/*,video/*" hidden>' +
+      '<input id="pubFile" type="file" accept="image/*" hidden>' +
+      '<input id="pubVideo" type="file" accept="video/*" hidden>' +
       '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
+      '<input id="pubCameraVideo" type="file" accept="video/*" capture="environment" hidden>' +
       '<div class="hint">' + L("Galerie : photos et vidéos. Caméra : filme directement (2 minutes max). Vidéo jusqu’à 120 Mo.") + "</div></div>";
     return f;
   }
@@ -549,8 +552,9 @@
           '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
           '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
         "</div>" +
-        '<input id="pubFile" type="file" accept="image/*,video/*" hidden>' +
-        '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden></div>' +
+        '<input id="pubFile" type="file" accept="image/*" hidden>' +
+        '<input id="pubVideo" type="file" accept="video/*" hidden>' +
+        '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
       '<button class="btn primary block" data-action="saveProfile">' + L("Enregistrer") + "</button></div>";
     sheet("Modifier mon profil", body);
   }
@@ -764,14 +768,17 @@
 
     publishType: function (el) { openCompose(el.dataset.id); },
     pickMedia: function (el) {
-      if (el.dataset.id === "camera") { openRecorder(); return; }
-      var input = PM.$("#pubFile");
+      var kind = el.dataset.id;
+      if (kind === "camera") { openRecorder(); return; }
+      var input = PM.$(kind === "video" ? "#pubVideo" : "#pubFile");
       if (input) input.click();
     },
     clearMedia: function () {
       ui.pick = null;
-      var f = PM.$("#pubFile"), c = PM.$("#pubCamera");
-      if (f) f.value = ""; if (c) c.value = "";
+      ["pubFile", "pubVideo", "pubCamera", "pubCameraVideo"].forEach(function (id) {
+        var el = PM.$(id);
+        if (el) el.value = "";
+      });
       refreshPick();
     },
     rotateMedia: function () {
@@ -1110,7 +1117,7 @@
   });
 
   document.addEventListener("change", function (e) {
-    if (e.target && (e.target.id === "pubFile" || e.target.id === "pubCamera")) {
+    if (e.target && ["pubFile", "pubVideo", "pubCamera", "pubCameraVideo"].indexOf(e.target.id) > -1) {
       handlePick(e.target.files && e.target.files[0]);
     }
   });
@@ -1205,8 +1212,21 @@
       if (timer) { clearInterval(timer); timer = null; }
       if (layer.parentNode) layer.parentNode.removeChild(layer);
     }
+    function nativeFallback() {
+      close();
+      var alt = PM.$("#pubCameraVideo") || PM.$("#pubCamera");
+      if (alt) {
+        alt.click();
+        toast("Utilise la caméra du téléphone");
+        return true;
+      }
+      return false;
+    }
     function fail(err) {
       var name = (err && err.name) || "";
+      if (name === "NotAllowedError" || name === "NotReadableError" || name === "NotSupportedError" || name === "NotFoundError" || !name) {
+        if (nativeFallback()) return;
+      }
       var msg = name === "NotAllowedError" ? "Autorise la caméra pour ProMixte dans Chrome"
         : name === "NotFoundError" ? "Aucune caméra détectée"
         : name === "NotReadableError" ? "Caméra déjà utilisée par une autre application"

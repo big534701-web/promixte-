@@ -1,5 +1,5 @@
-const CACHE = "promixte-v10";
-const ASSETS = ["/", "/styles.css?v=10", "/data.js?v=10", "/screens.js?v=10", "/cloud.js?v=10", "/app.js?v=10", "/rtc.js?v=10", "/manifest.webmanifest", "/icon-192.png"];
+const CACHE = "promixte-v11";
+const ASSETS = ["/", "/styles.css?v=11", "/data.js?v=11", "/screens.js?v=11", "/cloud.js?v=11", "/app.js?v=11", "/rtc.js?v=11", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", function (event) {
   self.skipWaiting();

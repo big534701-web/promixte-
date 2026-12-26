@@ -615,3 +615,18 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .trim{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#f8faff}
 .trim-row{display:flex;justify-content:space-between;font-size:.74rem;color:#43506f;margin:4px 0}
 .trim input[type=range]{width:100%;margin:2px 0 8px;accent-color:var(--blue)}
+
+/* ---------- feuilles génériques (partage, comptes) ---------- */
+.pm-overlay{position:fixed;inset:0;z-index:800;background:rgba(8,14,34,.55);display:flex;align-items:flex-end;justify-content:center}
+.pm-sheet{width:100%;max-width:520px;background:#fff;border-radius:22px 22px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom));max-height:88dvh;overflow-y:auto}
+.pm-grab{width:42px;height:4px;border-radius:2px;background:#d7dcea;margin:6px auto 12px}
+.pm-title{margin:0 0 12px;font-size:1.02rem}
+.pm-row{display:block;width:100%;text-align:left;border:0;background:#f5f7fd;color:var(--ink);
+  font-size:.94rem;font-weight:600;padding:15px 16px;border-radius:14px;margin-bottom:8px;text-decoration:none}
+.pm-row:active{background:#e9eefc}
+.pm-cancel{background:#eef1f8;color:#43506f;text-align:center;font-weight:700}
+.pm-danger{background:#fdeceb;color:#c0281c}
+.pm-text{font-size:.86rem;line-height:1.5;color:#4a5875;margin:0 0 14px}
+.pm-empty{font-size:.85rem;color:#6b7691;margin:0 0 12px}
+.auth-link{display:block;width:100%;margin-top:14px;background:none;border:0;color:var(--blue);
+  font-size:.86rem;font-weight:700;padding:10px;text-align:center}
