@@ -644,3 +644,8 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .vid-fail a{color:#8f1d14;font-weight:700;text-decoration:underline}
 
 .img-fail{margin:8px;padding:12px 14px;border-radius:12px;background:#fdf2e6;color:#8a5a12;font-size:.78rem;line-height:1.45}
+
+/* ---------- vidéos : plus grandes, non rognées, plein écran au toucher ---------- */
+.post-media video{object-fit:contain;background:#05070f;max-height:76dvh;min-height:200px;width:100%;display:block}
+.rec-msg{background:#111a3a;color:#fff;padding:12px 14px;border-radius:12px;font-size:.82rem;line-height:1.45;margin:8px}
+.rec-msg a{color:#ffd233;font-weight:700}

@@ -4,7 +4,7 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
-  PM.VERSION = "9.0.0";
+  PM.VERSION = "9.1.0";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };

@@ -604,10 +604,22 @@
   }
 
   function openNewMessage() {
-    var body = '<div style="padding:0 8px 10px">' + db.people.map(function (p) {
+    var body = '<div style="padding:0 12px 8px"><input id="msgSearch" placeholder="Chercher un nom" autocomplete="off" ' +
+      'style="width:100%;height:46px;border-radius:12px;border:1px solid #dbe1ef;padding:0 12px;font-size:.95rem"></div>' +
+      '<div id="msgList" style="padding:0 8px 10px">' + db.people.map(function (p) {
       return '<button class="rowlink" data-action="openChat" data-id="' + p.id + '">' + avatar(p, 38) + '<span class="lbl">' + esc(p.name) + "</span>" + ico("chevR") + "</button>";
     }).join("") + "</div>";
     sheet("Nouveau message", body);
+    var input = PM.$("#msgSearch"), list = PM.$("#msgList");
+    if (input && list) {
+      input.addEventListener("input", function () {
+        var q = input.value.trim().toLowerCase();
+        [].forEach.call(list.querySelectorAll("[data-id]"), function (row) {
+          var txt = (row.textContent || "").toLowerCase();
+          row.style.display = !q || txt.indexOf(q) > -1 ? "" : "none";
+        });
+      });
+    }
   }
 
   /* ---------------- visite guidée ---------------- */
@@ -1315,6 +1327,19 @@
     host.appendChild(box);
   }, true);
 
+  document.addEventListener("click", function (e) {
+    var v = e.target;
+    if (!v || v.tagName !== "VIDEO") return;
+    if (v.dataset.pmFull) return;
+    v.dataset.pmFull = "1";
+    try {
+      if (v.requestFullscreen) v.requestFullscreen();
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      else if (v.play) v.play();
+    } catch (err) {}
+    setTimeout(function () { delete v.dataset.pmFull; }, 800);
+  }, true);
+
   document.addEventListener("input", function (e) {
     if (e.target && e.target.id === "searchInput") {
       ui.query = e.target.value;
@@ -1420,7 +1445,10 @@
 
   function openRecorder() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return toast("Caméra non disponible ici : utilise « Choisir »");
+      var alt = PM.$("#pubCameraVideo") || PM.$("#pubCamera");
+      toast("Ce navigateur bloque la caméra : ouverture de l’appareil photo du téléphone");
+      if (alt) alt.click();
+      return;
     }
     var layer = document.createElement("div");
     layer.className = "rec-layer";

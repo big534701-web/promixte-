@@ -232,6 +232,7 @@
     var layer = $("#authLayer");
     if (layer) layer.remove();
     rememberAccount(cloud.user, data.token);
+    setTimeout(openSharedPost, 600);
     loadProviders().then(function () {
       PM.render();
       handlePaymentReturn();
@@ -551,6 +552,34 @@
       }).catch(function (err) { document.getElementById("sbResult").textContent = "Erreur : " + err.message; });
     });
   };
+
+  /* lien partagé : /#p-<id> ouvre directement la publication */
+  var sharedPostDone = false;
+  function openSharedPost() {
+    if (sharedPostDone) return;
+    var m = /^#p-(.+)$/.exec(window.location.hash || "");
+    if (!m) return;
+    var id = decodeURIComponent(m[1]);
+    var posts = (PM.db && PM.db.posts) || [];
+    var post = null;
+    posts.forEach(function (p) { if (p.id === id) post = p; });
+    if (!post) return;
+    sharedPostDone = true;
+    var media = post.media
+      ? (post.media.type === "video"
+        ? '<video src="' + post.media.url + '" controls playsinline preload="auto" style="width:100%;max-height:70dvh;background:#05070f"></video>'
+        : '<img src="' + post.media.url + '" alt="" style="width:100%;border-radius:14px">')
+      : "";
+    overlay(
+      '<div class="pm-grab"></div>' +
+      '<h3 class="pm-title">Publication</h3>' +
+      media +
+      '<p class="pm-text" style="margin-top:12px">' + (post.text ? String(post.text).replace(/[<>&]/g, "") : "") + "</p>" +
+      '<button class="pm-row pm-cancel" data-shared="close">Fermer</button>'
+    ).addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest("[data-shared]")) closeOverlay();
+    });
+  }
 
   cloud.sharePost = function (post) {
     var link = shareLink(post && post.id);
