@@ -660,11 +660,11 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "7.1.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "7.2.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "7.1.0",
+      ok: true, app: "promixte", users: db.users.length, version: "7.2.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),

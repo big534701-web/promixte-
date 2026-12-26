@@ -858,6 +858,22 @@
 
   ui.stack = ui.stack || [];
 
+
+  /* Remonter en haut de façon fiable (iOS ignore parfois window.scrollTo). */
+  function topOfPage() {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
+    try {
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      var sc = document.getElementById("screen");
+      if (sc && sc.scrollTo) sc.scrollTo(0, 0);
+    } catch (e) {}
+  }
+
   PM.go = function (screen, params, keepStack) {
     if (!SCREENS[screen]) screen = "home";
     if (!keepStack && ui.screen !== screen) {
@@ -867,7 +883,8 @@
     ui.screen = screen;
     ui.params = params || {};
     render();
-    window.scrollTo(0, 0);
+    topOfPage();
+    setTimeout(topOfPage, 60);
     if (screen === "admin" && PM.cloud && PM.cloud.on && PM.cloud.loadAdmin) {
       PM.cloud.loadAdmin().then(function () { render(); });
     }
@@ -878,7 +895,8 @@
       ui.screen = prev.screen;
       ui.params = prev.params || {};
       render();
-      window.scrollTo(0, 0);
+      topOfPage();
+      setTimeout(topOfPage, 60);
     } else {
       PM.go("home", {}, true);
     }
