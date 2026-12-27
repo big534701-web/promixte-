@@ -812,7 +812,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.13.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.13.1", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -824,7 +824,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.13.0",
+      version: "9.13.1",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -915,7 +915,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.13.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.13.1",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1115,6 +1115,17 @@ async function handleApi(req, res, url) {
     db.sounds.unshift(sd);
     saveDb(); broadcast();
     return json(res, 201, { sound: sd, state: stateFor(user.id) });
+  }
+
+  const soundDel = p.match(/^\/api\/sounds\/([^/]+)$/);
+  if (soundDel && method === "DELETE") {
+    ensureSpaces();
+    const sd2 = db.sounds.find((x) => x.id === soundDel[1]);
+    if (!sd2) return fail(res, 404, "Son introuvable");
+    if (sd2.ownerId !== user.id && user.role !== "admin") return fail(res, 403, "Ce son n'est pas à toi");
+    db.sounds = db.sounds.filter((x) => x !== sd2);
+    saveDb(); broadcast();
+    return json(res, 200, { ok: true });
   }
 
   const soundUse = p.match(/^\/api\/sounds\/([^/]+)\/use$/);
