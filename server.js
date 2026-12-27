@@ -812,7 +812,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.11.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.12.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -824,7 +824,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.11.0",
+      version: "9.12.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -883,6 +883,29 @@ async function handleApi(req, res, url) {
     return json(res, 200, out);
   }
 
+  if (p === "/api/tts" && method === "GET") {
+    const text = String(url.searchParams.get("text") || "").slice(0, 190).trim();
+    const lang = String(url.searchParams.get("lang") || "fr").slice(0, 5);
+    if (text.length < 2) return fail(res, 400, "Texte trop court");
+    const key = lang + "|" + text;
+    try {
+      let buf = ttsCache.get(key);
+      if (!buf) {
+        const u = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + encodeURIComponent(lang) + "&q=" + encodeURIComponent(text);
+        const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "referer": "https://translate.google.com/" } });
+        if (!r.ok) return fail(res, 502, "Synthèse indisponible (" + r.status + ")");
+        buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 500) return fail(res, 502, "Synthèse vide");
+        if (ttsCache.size > 60) ttsCache.clear();
+        ttsCache.set(key, buf);
+      }
+      res.writeHead(200, { "content-type": "audio/mpeg", "content-length": buf.length, "cache-control": "public, max-age=86400" });
+      return res.end(buf);
+    } catch (e) {
+      return fail(res, 502, "Synthèse échouée : " + e.message);
+    }
+  }
+
   if (p === "/api/geo/reverse" && method === "GET") {
     const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return fail(res, 400, "Coordonnées invalides");
@@ -892,7 +915,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.11.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.12.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1752,6 +1775,7 @@ function notFound(res) {
 
 /* ---------------- géocodage inverse : ville + pays ---------------- */
 const geoCache = new Map();
+const ttsCache = new Map();
 let regionNames = null;
 try { regionNames = new Intl.DisplayNames(["fr"], { type: "region" }); } catch (e) { regionNames = null; }
 

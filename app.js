@@ -384,6 +384,57 @@
      Objectif : rester sous la limite du stockage (50 Mo par fichier). */
   function humanMo(b) { return (b / (1024 * 1024)).toFixed(1).replace(".0", "") + " Mo"; }
 
+
+  function wrapLines(ctx, txt, maxW) {
+    var words = String(txt).split(/\s+/), lines = [], cur = "";
+    words.forEach(function (w) {
+      var t = cur ? cur + " " + w : w;
+      if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; }
+      else cur = t;
+    });
+    if (cur) lines.push(cur);
+    return lines.slice(0, 4);
+  }
+
+  /* Texte : fixe, défilant (marquee) ou montant (générique). */
+  function drawCaption(ctx, txt, cw, ch, mode, p) {
+    if (!txt) return;
+    var fs = Math.max(14, Math.round(cw / 18));
+    ctx.font = "700 " + fs + "px system-ui, sans-serif";
+    ctx.lineWidth = Math.max(3, Math.round(fs / 6));
+    ctx.strokeStyle = "rgba(0,0,0,.6)";
+    ctx.fillStyle = "#fff";
+    p = Math.max(0, Math.min(1, p || 0));
+    if (mode === "defile") {
+      ctx.textAlign = "left";
+      var wm = ctx.measureText(txt).width;
+      var x = cw - (cw + wm) * p;
+      var y = ch - Math.round(ch * 0.12);
+      ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+      ctx.textAlign = "center";
+      return;
+    }
+    if (mode === "monte") {
+      ctx.textAlign = "center";
+      var lines = wrapLines(ctx, txt, cw * 0.88);
+      var lh = Math.round(fs * 1.3);
+      var block = lines.length * lh;
+      var travel = ch + block;
+      var top = ch - travel * p + lh;
+      lines.forEach(function (ln, i) {
+        var yy = top + i * lh;
+        if (yy < -lh || yy > ch + lh) return;
+        ctx.strokeText(ln, cw / 2, yy, cw * 0.9);
+        ctx.fillText(ln, cw / 2, yy, cw * 0.9);
+      });
+      return;
+    }
+    ctx.textAlign = "center";
+    var yy2 = ch - Math.round(ch * 0.12);
+    ctx.strokeText(txt, cw / 2, yy2, cw * 0.9);
+    ctx.fillText(txt, cw / 2, yy2, cw * 0.9);
+  }
+
   function styleFilter(name) {
     return name === "clair" ? "brightness(1.10) saturate(1.05)"
       : name === "chaud" ? "sepia(0.28) saturate(1.25) brightness(1.04)"
@@ -490,15 +541,7 @@
 
         function overlayText() {
           if (!txt) return;
-          var fs = Math.max(14, Math.round(cw / 18));
-          ctx.font = "700 " + fs + "px system-ui, sans-serif";
-          ctx.textAlign = "center";
-          ctx.lineWidth = Math.max(3, Math.round(fs / 6));
-          ctx.strokeStyle = "rgba(0,0,0,.55)";
-          ctx.fillStyle = "#fff";
-          var ty = ch - Math.round(ch * 0.12);
-          ctx.strokeText(txt, cw / 2, ty, cw * 0.9);
-          ctx.fillText(txt, cw / 2, ty, cw * 0.9);
+          drawCaption(ctx, txt, cw, ch, opts.textMode, total ? Math.min(1, elapsed / total) : 0);
         }
 
         function run(i) {
@@ -701,17 +744,7 @@
               ctx.filter = cssFilter || "none";
               ctx.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
               ctx.filter = "none";
-              if (txt) {
-                var fs = Math.max(14, Math.round(cw / 18));
-                ctx.font = "700 " + fs + "px system-ui, sans-serif";
-                ctx.textAlign = "center";
-                ctx.lineWidth = Math.max(3, Math.round(fs / 6));
-                ctx.strokeStyle = "rgba(0,0,0,.55)";
-                ctx.fillStyle = "#fff";
-                var ty = ch - Math.round(ch * 0.12);
-                ctx.strokeText(txt, cw / 2, ty, cw * 0.9);
-                ctx.fillText(txt, cw / 2, ty, cw * 0.9);
-              }
+              if (txt) drawCaption(ctx, txt, cw, ch, opts.textMode, dur ? v.currentTime / dur : 0);
             } catch (e) {}
           }
           if (onProgress && dur) onProgress(Math.min(99, Math.round((v.currentTime / dur) * 100)));
@@ -1474,6 +1507,7 @@
       var speed = e0.speed || 1, ratio = e0.ratio || "", filter = e0.filter || (ui.pick.filter || "none");
       var scenes = (ui.scenes && ui.scenes.length ? ui.scenes.slice() : [ui.pick.file]);
       var transition = e0.transition || "cut";
+      var textMode = e0.textMode || "fixe";
       var vol = e0.volume == null ? 100 : e0.volume, mvol = e0.musicVol == null ? 70 : e0.musicVol;
       function chips(name, list, cur) {
         return list.map(function (x) {
@@ -1491,6 +1525,8 @@
         '<div class="chips" id="edTrans">' + chips("transition", [["cut", "Coupe"], ["fade", "Fondu"], ["slide", "Glissement"]], transition) + "</div>" +
         '<label class="pm-text" style="font-weight:600;margin-top:10px">Texte sur la vidéo</label>' +
         '<input class="pm-input" id="edText" maxlength="90" placeholder="Ex. Mon nouveau plat" value="' + esc(e0.text || "") + '">' +
+        '<label class="pm-text" style="font-weight:600;margin-top:10px">Texte</label>' +
+        '<div class="chips" id="edTextMode">' + chips("textMode", [["fixe", "Fixe"], ["defile", "Défilant"], ["monte", "Montant"]], textMode) + "</div>" +
         '<label class="pm-text" style="font-weight:600;margin-top:10px">Vitesse</label>' +
         '<div class="chips" id="edSpeed">' + chips("speed", [[0.5, "0,5×"], [1, "1×"], [1.5, "1,5×"], [2, "2×"]], speed) + "</div>" +
         '<label class="pm-text" style="font-weight:600;margin-top:10px">Format</label>' +
@@ -1504,7 +1540,8 @@
         '<button class="pm-row" id="edPickMusic">Choisir un son du téléphone</button>' +
         '<div id="edBar" class="pm-text" style="font-weight:600"></div>' +
         '<button class="pm-row" id="edExtract">Extraire le son de la vidéo</button>' +
-        '<button class="pm-row" id="edSpeak">Faire parler le texte (voix)</button>' +
+        '<button class="pm-row" id="edSpeak">Écouter le texte (voix du téléphone)</button>' +
+        '<button class="pm-row" id="edVoice">Ajouter la voix dans la vidéo (synthèse)</button>' +
         '<button class="pm-row pm-ok" id="edApply">Appliquer le montage</button>' +
         '<button class="pm-row pm-cancel" data-x="1">Annuler</button>'
       );
@@ -1559,6 +1596,24 @@
           }).catch(function (e) { if (bar0) bar0.textContent = ""; toast(e.message); });
           return;
         }
+        if (t.id === "edVoice") {
+          var txtV = ((PM.$("#edText") || {}).value || "").trim();
+          if (txtV.length < 2) return toast("Écris d'abord le texte");
+          var barV = PM.$("#edBar");
+          if (barV) barV.textContent = "Synthèse de la voix…";
+          fetch("/api/tts?lang=fr&text=" + encodeURIComponent(txtV.slice(0, 190)))
+            .then(function (r) { if (!r.ok) throw new Error("Synthèse indisponible"); return r.blob(); })
+            .then(function (b) {
+              var f = new File([b], "voix.mp3", { type: "audio/mpeg" });
+              ui.voice = f; ui.music = f;
+              var nm = PM.$("#edMusicName"); if (nm) nm.textContent = "voix de synthèse";
+              var mv = PM.$("#edMusicVol"); if (mv) { mv.value = 100; mvol = 100; }
+              if (barV) barV.textContent = "Voix prête (" + Math.round(b.size / 1024) + " Ko)";
+              toast("Voix ajoutée au montage");
+            })
+            .catch(function (e) { if (barV) barV.textContent = ""; toast(e.message); });
+          return;
+        }
         if (t.id === "edSpeak") {
           speakText(((PM.$("#edText") || {}).value || ""));
           return;
@@ -1585,6 +1640,7 @@
           if (k === "ratio") { ratio = val; mark("edRatio", chip); }
           if (k === "filter") { filter = val; mark("edFilter", chip); }
           if (k === "transition") { transition = val; mark("edTrans", chip); }
+          if (k === "textMode") { textMode = val; mark("edTextMode", chip); }
           return;
         }
         if (t.id === "edApply") {
@@ -1592,7 +1648,7 @@
           var src = ui.pick;
           var opts = {
             text: ((PM.$("#edText") || {}).value || "").trim(),
-            speed: speed, ratio: ratio, filter: filter, transition: transition,
+            speed: speed, ratio: ratio, filter: filter, transition: transition, textMode: textMode,
             volume: vol / 100, music: ui.music, musicVol: mvol / 100,
             maxSide: 1280
           };
