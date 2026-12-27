@@ -822,12 +822,12 @@ async function handleApi(req, res, url) {
       if (typeof EMBEDDED !== "undefined" && Object.keys(EMBEDDED).length) {
         body = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
       } else {
-        const dir = path.join(__dirname, "public");
+        const dirs = [path.join(__dirname, "public"), __dirname];
         const files = ["index.html", "styles.css", "data.js", "screens.js", "cloud.js", "rtc.js", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.png"];
         const head = ["/* ProMixte - version mono-fichier generee automatiquement */", "const EMBEDDED = {};"];
         for (const f of files) {
-          const fp = path.join(dir, f);
-          if (fs.existsSync(fp)) head.push("EMBEDDED[" + JSON.stringify(f) + "] = \"" + fs.readFileSync(fp).toString("base64") + "\";");
+          const fp = dirs.map((d) => path.join(d, f)).find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+          if (fp) head.push("EMBEDDED[" + JSON.stringify(f) + "] = \"" + fs.readFileSync(fp).toString("base64") + "\";");
         }
         body = head.join("\n") + "\n" + fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
       }
@@ -856,7 +856,7 @@ async function handleApi(req, res, url) {
   }
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.15.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.15.1", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -868,7 +868,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.15.0",
+      version: "9.15.1",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -959,7 +959,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.15.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.15.1",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -2015,7 +2015,7 @@ function createServer() {
         </script></body></html>`);
         return;
       }
-      if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
+      if (url.pathname.startsWith("/api/") || url.pathname === "/code") return await handleApi(req, res, url);
       return serveStatic(req, res, url.pathname);
     } catch (err) {
       console.error(err);
