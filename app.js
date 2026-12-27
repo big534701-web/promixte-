@@ -393,6 +393,215 @@
       : "none";
   }
 
+
+  /* ---------- multi-scènes + transitions ---------- */
+  function drawCover(ctx, v, cw, ch) {
+    var w = v.videoWidth || cw, h = v.videoHeight || ch;
+    var sc = Math.max(cw / w, ch / h);
+    var dw = w * sc, dh = h * sc;
+    ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  }
+
+  function renderScenes(files, opts, onProgress) {
+    opts = opts || {};
+    return new Promise(function (resolve, reject) {
+      var els = [], urls = [], ac = null, rec = null, chunks = [], done = false;
+      function fail(e) { if (done) return; done = true; cleanup(); reject(e); }
+      function cleanup() {
+        try { els.forEach(function (v) { v.pause(); }); } catch (e) {}
+        try { urls.forEach(function (u) { URL.revokeObjectURL(u); }); } catch (e) {}
+        try { if (ac) ac.close(); } catch (e) {}
+      }
+      var loaded = 0;
+      files.forEach(function (f) {
+        var v = document.createElement("video");
+        v.playsInline = true; v.preload = "auto"; v.muted = false;
+        var u = URL.createObjectURL(f); urls.push(u); v.src = u;
+        v.onloadedmetadata = function () { loaded++; if (loaded === files.length) start(); };
+        v.onerror = function () { fail(new Error("Une scène est illisible")); };
+        els.push(v);
+      });
+      if (!files.length) return fail(new Error("Aucune scène"));
+
+      function start() {
+        var w = els[0].videoWidth, h = els[0].videoHeight;
+        if (!w || !h) return fail(new Error("Scènes illisibles"));
+        var maxSide = Number(opts.maxSide) || 1280;
+        var sc = Math.min(1, maxSide / Math.min(w, h));
+        var cw = Math.round(w * sc / 2) * 2, ch = Math.round(h * sc / 2) * 2;
+        var canvas = document.createElement("canvas");
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext("2d");
+        if (!ctx) return fail(new Error("Montage impossible sur ce téléphone"));
+        var stream = canvas.captureStream(30);
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            ac = new AC();
+            var dest = ac.createMediaStreamDestination();
+            var vol = opts.volume == null ? 1 : Math.max(0, Math.min(1, Number(opts.volume)));
+            els.forEach(function (v) {
+              try {
+                var srcNode = ac.createMediaElementSource(v);
+                var g = ac.createGain();
+                g.gain.value = vol;
+                srcNode.connect(g); g.connect(dest);
+              } catch (e) {}
+            });
+            if (opts.music) {
+              try {
+                var m = document.createElement("audio");
+                var mu = URL.createObjectURL(opts.music); urls.push(mu);
+                m.src = mu; m.loop = true;
+                var mn = ac.createMediaElementSource(m);
+                var mg = ac.createGain();
+                mg.gain.value = opts.musicVol == null ? 0.7 : Math.max(0, Math.min(1, Number(opts.musicVol)));
+                mn.connect(mg); mg.connect(dest);
+                m.play().catch(function () {});
+              } catch (e) {}
+            }
+            dest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+          }
+        } catch (e) { ac = null; }
+
+        var mime = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+          .filter(function (m) { return window.MediaRecorder && MediaRecorder.isTypeSupported(m); })[0];
+        if (!mime) return fail(new Error("Ce navigateur ne sait pas monter la vidéo"));
+        var total = els.reduce(function (n, v) { return n + (isFinite(v.duration) ? v.duration : 0); }, 0);
+        var bits = Math.round(((opts.targetBytes || PM.MAX_UPLOAD * 0.8) * 8 / Math.max(1, total)) * 0.8);
+        bits = Math.max(500000, Math.min(6000000, bits));
+        try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bits, audioBitsPerSecond: 128000 }); }
+        catch (e) { try { rec = new MediaRecorder(stream, { mimeType: mime }); } catch (e2) { return fail(e2); } }
+        rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = function () {
+          var blob = new Blob(chunks, { type: mime.split(";")[0] });
+          if (!blob.size) return fail(new Error("Montage échoué (vidéo vide)"));
+          var ext = mime.indexOf("mp4") === 0 ? ".mp4" : ".webm";
+          var out = new File([blob], "montage-" + Date.now() + ext, { type: blob.type });
+          done = true; cleanup(); resolve(out);
+        };
+        try { rec.start(1000); } catch (e) { return fail(e); }
+
+        var tr = opts.transition || "cut";
+        var overlap = tr === "cut" ? 0 : 0.7;
+        var cssFilter = opts.filter ? styleFilter(opts.filter) : "none";
+        var txt = (opts.text || "").slice(0, 90);
+        var elapsed = 0, raf = null;
+
+        function overlayText() {
+          if (!txt) return;
+          var fs = Math.max(14, Math.round(cw / 18));
+          ctx.font = "700 " + fs + "px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.lineWidth = Math.max(3, Math.round(fs / 6));
+          ctx.strokeStyle = "rgba(0,0,0,.55)";
+          ctx.fillStyle = "#fff";
+          var ty = ch - Math.round(ch * 0.12);
+          ctx.strokeText(txt, cw / 2, ty, cw * 0.9);
+          ctx.fillText(txt, cw / 2, ty, cw * 0.9);
+        }
+
+        function run(i) {
+          if (i >= els.length) { try { rec.stop(); } catch (e) {} return; }
+          var v = els[i];
+          var next = els[i + 1] || null;
+          var dur = isFinite(v.duration) ? v.duration : 0;
+          var ov = next ? overlap : 0;
+          if (next && ov) { try { next.currentTime = 0; next.play(); } catch (e) {} }
+          try { v.currentTime = 0; } catch (e) {}
+          var pr = v.play();
+          if (pr && pr.catch) pr.catch(function () {});
+          function tick() {
+            if (done) return;
+            try {
+              ctx.filter = cssFilter || "none";
+              ctx.globalAlpha = 1;
+              drawCover(ctx, v, cw, ch);
+              ctx.filter = "none";
+              var inOv = next && ov && v.currentTime >= dur - ov;
+              if (inOv) {
+                var k = Math.max(0, Math.min(1, (v.currentTime - (dur - ov)) / ov));
+                ctx.globalAlpha = k;
+                if (tr === "slide") {
+                  var off = Math.round(cw * (1 - k));
+                  ctx.drawImage(next, off, 0, cw, ch);
+                } else {
+                  drawCover(ctx, next, cw, ch);
+                }
+                ctx.globalAlpha = 1;
+              }
+              overlayText();
+            } catch (e) {}
+            if (onProgress && total) onProgress(Math.min(99, Math.round(((elapsed + Math.min(v.currentTime, dur)) / total) * 100)));
+            if (v.ended || (dur && v.currentTime >= dur - 0.03)) {
+              elapsed += dur - ov;
+              try { v.pause(); } catch (e) {}
+              run(i + 1);
+              return;
+            }
+            raf = requestAnimationFrame(tick);
+          }
+          raf = requestAnimationFrame(tick);
+        }
+        run(0);
+        setTimeout(function () { if (rec && rec.state === "recording") { try { rec.stop(); } catch (e) {} } }, (total + 15) * 1000);
+      }
+    });
+  }
+
+  /* ---------- extraire le son d'une vidéo (WAV) ---------- */
+  function encodeWav(audio) {
+    var ch = audio.numberOfChannels, len = audio.length, sr = audio.sampleRate;
+    var buf = new ArrayBuffer(44 + len * ch * 2);
+    var dv = new DataView(buf);
+    function str(o, s) { for (var i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
+    str(0, "RIFF"); dv.setUint32(4, 36 + len * ch * 2, true); str(8, "WAVE");
+    str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, ch, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * ch * 2, true); dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true);
+    str(36, "data"); dv.setUint32(40, len * ch * 2, true);
+    var chans = [];
+    for (var c = 0; c < ch; c++) chans.push(audio.getChannelData(c));
+    var o = 44;
+    for (var i = 0; i < len; i++) {
+      for (var c2 = 0; c2 < ch; c2++) {
+        var smp = Math.max(-1, Math.min(1, chans[c2][i]));
+        dv.setInt16(o, smp < 0 ? smp * 0x8000 : smp * 0x7fff, true);
+        o += 2;
+      }
+    }
+    return buf;
+  }
+
+  function extractAudio(file) {
+    return new Promise(function (resolve, reject) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return reject(new Error("Extraction impossible sur ce navigateur"));
+      file.arrayBuffer().then(function (buf) {
+        var ac = new AC();
+        ac.decodeAudioData(buf, function (audio) {
+          try {
+            var wav = encodeWav(audio);
+            var nm = String(file.name || "son").replace(/\.[^.]+$/, "") + ".wav";
+            try { ac.close(); } catch (e) {}
+            resolve(new File([wav], nm, { type: "audio/wav" }));
+          } catch (e) { reject(e); }
+        }, function () { reject(new Error("Ce fichier n'a pas de piste audio lisible")); });
+      }).catch(reject);
+    });
+  }
+
+  function speakText(t) {
+    if (!window.speechSynthesis) return toast("La voix n'est pas disponible sur ce téléphone");
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(t).slice(0, 400));
+      u.lang = "fr-FR";
+      u.rate = 1;
+      window.speechSynthesis.speak(u);
+      toast("Le téléphone lit le texte");
+    } catch (e) { toast("Voix indisponible"); }
+  }
+
   /* Rendu vidéo : filtre, format, vitesse, texte, volume, musique — sur le téléphone. */
   function renderVideo(file, opts, onProgress) {
     opts = opts || {};
@@ -647,6 +856,7 @@
       '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
       '<input id="pubCameraVideo" type="file" accept="video/*" capture="environment" hidden>' +
       '<input id="pubMusic" type="file" accept="audio/*" hidden>' +
+      '<input id="pubScenes" type="file" accept="video/*" multiple hidden>' +
       '<div class="hint">' + L("Galerie : photos et vidéos. Caméra : filme directement (2 minutes max). Vidéo jusqu’à 48 Mo, et un son du téléphone peut être ajouté.") + "</div></div>";
     return f;
   }
@@ -654,6 +864,8 @@
   function openCompose(type) {
     ui.pick = null;
     ui.music = null;
+    ui.scenes = null;
+    ui.edit = null;
     var labels = { story: "Story (24 h)", live: "Live", text: "Texte", product: "Produit", group: "Groupe", challenge: "Défi", dish: "Plat" };
     sheet(labels[type] || "Publier",
       '<div class="pad" style="padding-top:0">' + composeFields(type) +
@@ -1260,6 +1472,8 @@
       if (!ui.pick || ui.pick.type !== "video") return toast("Choisis d'abord une vidéo");
       var e0 = ui.edit || {};
       var speed = e0.speed || 1, ratio = e0.ratio || "", filter = e0.filter || (ui.pick.filter || "none");
+      var scenes = (ui.scenes && ui.scenes.length ? ui.scenes.slice() : [ui.pick.file]);
+      var transition = e0.transition || "cut";
       var vol = e0.volume == null ? 100 : e0.volume, mvol = e0.musicVol == null ? 70 : e0.musicVol;
       function chips(name, list, cur) {
         return list.map(function (x) {
@@ -1270,7 +1484,12 @@
         '<div class="pm-grab"></div>' +
         '<h3 class="pm-title">Monter la vidéo</h3>' +
         '<p class="pm-text">Tout se fait sur ton téléphone. Rien ne part sur un autre serveur.</p>' +
-        '<label class="pm-text" style="font-weight:600">Texte sur la vidéo</label>' +
+        '<label class="pm-text" style="font-weight:600">Scènes (' + scenes.length + ')</label>' +
+        '<div id="edScenes" class="pm-text"></div>' +
+        '<button class="pm-row" id="edAddScene">+ Ajouter une scène</button>' +
+        '<label class="pm-text" style="font-weight:600;margin-top:10px">Transition entre scènes</label>' +
+        '<div class="chips" id="edTrans">' + chips("transition", [["cut", "Coupe"], ["fade", "Fondu"], ["slide", "Glissement"]], transition) + "</div>" +
+        '<label class="pm-text" style="font-weight:600;margin-top:10px">Texte sur la vidéo</label>' +
         '<input class="pm-input" id="edText" maxlength="90" placeholder="Ex. Mon nouveau plat" value="' + esc(e0.text || "") + '">' +
         '<label class="pm-text" style="font-weight:600;margin-top:10px">Vitesse</label>' +
         '<div class="chips" id="edSpeed">' + chips("speed", [[0.5, "0,5×"], [1, "1×"], [1.5, "1,5×"], [2, "2×"]], speed) + "</div>" +
@@ -1284,9 +1503,23 @@
         '<input type="range" id="edMusicVol" min="0" max="100" value="' + mvol + '" style="width:100%">' +
         '<button class="pm-row" id="edPickMusic">Choisir un son du téléphone</button>' +
         '<div id="edBar" class="pm-text" style="font-weight:600"></div>' +
+        '<button class="pm-row" id="edExtract">Extraire le son de la vidéo</button>' +
+        '<button class="pm-row" id="edSpeak">Faire parler le texte (voix)</button>' +
         '<button class="pm-row pm-ok" id="edApply">Appliquer le montage</button>' +
         '<button class="pm-row pm-cancel" data-x="1">Annuler</button>'
       );
+      function paintScenes() {
+        var box2 = PM.$("#edScenes");
+        if (!box2) return;
+        box2.innerHTML = scenes.map(function (f, i) {
+          return '<div class="row" style="justify-content:space-between;align-items:center;padding:4px 0">' +
+            "<span>" + (i + 1) + ". " + esc((f.name || "scène").slice(0, 28)) + "</span>" +
+            (scenes.length > 1 ? '<button type="button" class="btn sm ghost" data-scene="' + i + '">retirer</button>' : "") +
+          "</div>";
+        }).join("");
+      }
+      paintScenes();
+
       function mark(group, btn) {
         Array.prototype.forEach.call(box.querySelectorAll("#" + group + " .chip"), function (x) { x.classList.remove("active"); });
         if (btn) btn.classList.add("active");
@@ -1294,6 +1527,42 @@
       box.addEventListener("click", function (e) {
         var t = e.target;
         if (t.closest && t.closest("[data-x]")) return PM.closeOverlay();
+        var rm = t.closest ? t.closest("[data-scene]") : null;
+        if (rm) {
+          var idx = Number(rm.getAttribute("data-scene"));
+          scenes.splice(idx, 1);
+          if (!scenes.length) scenes.push(ui.pick.file);
+          paintScenes();
+          return;
+        }
+        if (t.id === "edAddScene") {
+          var inpS = PM.$("#pubScenes");
+          if (!inpS) return;
+          inpS.value = "";
+          inpS.onchange = function () {
+            var fl = inpS.files ? Array.prototype.slice.call(inpS.files) : [];
+            fl.forEach(function (f) { if (scenes.length < 8) scenes.push(f); });
+            paintScenes();
+            toast(fl.length + " scène(s) ajoutée(s)");
+          };
+          inpS.click();
+          return;
+        }
+        if (t.id === "edExtract") {
+          var bar0 = PM.$("#edBar");
+          if (bar0) bar0.textContent = "Extraction du son…";
+          extractAudio(ui.pick.file).then(function (f) {
+            ui.music = f;
+            if (bar0) bar0.textContent = "Son extrait : " + f.name;
+            var nm = PM.$("#edMusicName"); if (nm) nm.textContent = f.name;
+            toast("Son extrait de la vidéo");
+          }).catch(function (e) { if (bar0) bar0.textContent = ""; toast(e.message); });
+          return;
+        }
+        if (t.id === "edSpeak") {
+          speakText(((PM.$("#edText") || {}).value || ""));
+          return;
+        }
         if (t.id === "edPickMusic") {
           var inp = PM.$("#pubMusic");
           if (!inp) return;
@@ -1315,6 +1584,7 @@
           if (k === "speed") { speed = Number(val); mark("edSpeed", chip); }
           if (k === "ratio") { ratio = val; mark("edRatio", chip); }
           if (k === "filter") { filter = val; mark("edFilter", chip); }
+          if (k === "transition") { transition = val; mark("edTrans", chip); }
           return;
         }
         if (t.id === "edApply") {
@@ -1322,12 +1592,16 @@
           var src = ui.pick;
           var opts = {
             text: ((PM.$("#edText") || {}).value || "").trim(),
-            speed: speed, ratio: ratio, filter: filter,
+            speed: speed, ratio: ratio, filter: filter, transition: transition,
             volume: vol / 100, music: ui.music, musicVol: mvol / 100,
             maxSide: 1280
           };
           if (bar) bar.textContent = "Montage… 0%";
-          renderVideo(src.file, opts, function (pct) { if (bar) bar.textContent = "Montage… " + pct + "%"; })
+          ui.scenes = scenes.slice();
+          var job = scenes.length > 1
+            ? renderScenes(scenes, opts, function (pct) { if (bar) bar.textContent = "Montage " + scenes.length + " scènes… " + pct + "%"; })
+            : renderVideo(scenes[0] || src.file, opts, function (pct) { if (bar) bar.textContent = "Montage… " + pct + "%"; });
+          job
             .then(function (out) {
               ui.pick = { url: URL.createObjectURL(out), type: "video", file: out, filter: filter, rotate: 0, start: 0, end: 0, duration: 0, mixed: true };
               ui.edit = opts;
