@@ -428,6 +428,7 @@ function stateFor(meId) {
     transactions: (db.transactions || []).filter((t) => t.userId === meId).slice(-20).reverse().map((t) => ({
       id: t.id, type: t.type, label: t.label, amount: t.amount, t: hhmm(t.at)
     })),
+    sounds: (db.sounds || []).slice(0, 80).map((sd) => ({ id: sd.id, name: sd.name, url: sd.url, uses: sd.uses || 0, by: sd.by || "" })),
     spaces: (db.spaces || []).filter((sp) => sp.ownerId === meId).map((sp) => ({
       id: sp.id, type: sp.type, name: sp.name, phone: sp.phone || "", about: sp.about || "",
       media: sp.media || null, followers: (sp.followers || []).length
@@ -812,7 +813,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.13.1", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.13.2", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -824,7 +825,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.13.1",
+      version: "9.13.2",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -915,7 +916,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.13.1",
+      ok: true, app: "promixte", users: db.users.length, version: "9.13.2",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
