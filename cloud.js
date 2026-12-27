@@ -146,8 +146,14 @@
     try { history.replaceState({}, "", location.pathname); } catch (e) {}
   }
 
-  function refresh(render) {
-    return api("/state").then(function (state) {
+  function refresh(render, attempt) {
+    attempt = attempt || 0;
+    return api("/state").catch(function (err) {
+      if (err && err.status === 503 && attempt < 3) {
+        return new Promise(function (r) { setTimeout(r, 1500); }).then(function () { return refresh(render, attempt + 1); });
+      }
+      throw err;
+    }).then(function (state) {
       applyState(state);
       if (render !== false) PM.render();
       return state;
@@ -486,7 +492,18 @@
             if (!silent) PM.render();
             resolve(d);
           })
-          .catch(reject);
+          .catch(function (err) {
+            /* session en cours de synchronisation ou expirée : on affiche quand même la ville */
+            var lat = pos.coords.latitude, lng = pos.coords.longitude;
+            return fetch("/api/geo/reverse?lat=" + lat + "&lon=" + lng, { headers: sbHeaders(), cache: "no-store" })
+              .then(function (r) { return r.json(); })
+              .then(function (g) {
+                var out = { place: g.label || "", geo: { lat: lat, lon: lng }, offline: true };
+                placeListeners.forEach(function (fn) { try { fn(out); } catch (e) {} });
+                resolve(out);
+              })
+              .catch(function () { reject(err); });
+          });
       }, function (err) {
         reject(new Error(err && err.code === 1
           ? "Autorise la localisation dans Chrome"

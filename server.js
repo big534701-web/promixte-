@@ -248,6 +248,7 @@ async function initStorage() {
     const remote = await sbGet();
     if (remote && Array.isArray(remote.users) && Array.isArray(remote.posts)) {
       db = migrateDb(remote);
+      remoteLoaded = true;
       saveLocal();
       console.log("[Supabase] base distante chargée (" + db.users.length + " comptes)");
     } else {
@@ -256,11 +257,13 @@ async function initStorage() {
       console.log("[Supabase] base distante initialisée");
     }
   } catch (e) {
-    console.error("[Supabase] " + e.message + " → utilisation du fichier local");
+    console.error("[Supabase] " + e.message + " → nouvelle tentative à la prochaine requête");
     sbLastError = e.message;
-    db = loadDb();
+    remoteLoaded = false;
+    if (!db || !Array.isArray(db.users) || !db.users.length) db = loadDb();
   }
 }
+let remoteLoaded = false;
 let storageReady = initStorage();
 
 /* Configure Supabase depuis l'application (le propriétaire saisit URL + clé une fois).
@@ -813,7 +816,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.13.2", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.14.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -825,7 +828,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.13.2",
+      version: "9.14.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -916,7 +919,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.13.2",
+      ok: true, app: "promixte", users: db.users.length, version: "9.14.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1861,10 +1864,13 @@ function createServer() {
     try {
       const hUrl = req.headers["x-sb-url"];
       const hKey = req.headers["x-sb-key"];
-      if (hUrl && hKey && !REMOTE) {
+      if (hUrl && hKey && (!REMOTE || !remoteLoaded)) {
         try { await applySbConfig(hUrl, hKey, req.headers["x-sb-bucket"]); } catch (e) {}
       }
       await storageReady;
+      if (REMOTE && !remoteLoaded && String(req.headers.authorization || "").startsWith("Bearer ")) {
+        return fail(res, 503, "Synchronisation du compte en cours, réessaie dans un instant");
+      }
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
