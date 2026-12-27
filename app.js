@@ -1703,6 +1703,12 @@
         '<button type="button" class="rec-round" id="recFlip">⟲</button>' +
       "</div>" +
       '<video id="recPreview" autoplay playsinline muted></video>' +
+      '<div class="rec-quality" id="recQuality">' +
+        '<button type="button" class="rec-q" data-q="480">480p</button>' +
+        '<button type="button" class="rec-q on" data-q="720">720p HD</button>' +
+        '<button type="button" class="rec-q" data-q="1080">1080p</button>' +
+        '<button type="button" class="rec-q" data-q="2160">4K</button>' +
+      '</div>' +
       '<div class="rec-filters" id="recFilters">' +
         '<button type="button" class="rec-f on" data-f="none">Original</button>' +
         '<button type="button" class="rec-f" data-f="clair">Clair</button>' +
@@ -1724,6 +1730,16 @@
     var timeEl = layer.querySelector("#recTime");
     var stream = null, rec = null, chunks = [], timer = null, seconds = 0;
     var facing = "environment", recording = false;
+    var QUAL = { "480": [854, 480, 1200000], "720": [1280, 720, 2500000], "1080": [1920, 1080, 5000000], "2160": [3840, 2160, 12000000] };
+    var quality = "720", realSize = "";
+    var qBar = layer.querySelector("#recQuality");
+    qBar.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-q]") : null;
+      if (!b || recording) return;
+      quality = b.getAttribute("data-q");
+      Array.prototype.forEach.call(qBar.querySelectorAll(".rec-q"), function (x) { x.classList.toggle("on", x === b); });
+      openCam(facing);
+    });
 
     function stopStream() {
       if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
@@ -1757,12 +1773,19 @@
     }
     function openCam(mode) {
       stopStream();
+      var q = QUAL[quality] || QUAL["720"];
       navigator.mediaDevices.getUserMedia({
-        video: { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: mode, width: { ideal: q[0] }, height: { ideal: q[1] }, frameRate: { ideal: 30 } },
         audio: true
       }).then(function (st) {
         stream = st;
         video.srcObject = st;
+        try {
+          var tr = st.getVideoTracks()[0];
+          var st2 = tr.getSettings ? tr.getSettings() : {};
+          realSize = (st2.width && st2.height) ? (st2.width + "×" + st2.height) : "";
+          if (realSize && hint) hint.textContent = "Appuie pour filmer · " + realSize;
+        } catch (e) {}
         var p = video.play();
         if (p && p.catch) p.catch(function () {});
       }).catch(function (err) {
@@ -1841,11 +1864,13 @@
           }
         } catch (e) { target = stream; }
         try {
-          rec = mime ? new MediaRecorder(target, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(target);
+          var qq = QUAL[quality] || QUAL["720"];
+          rec = mime ? new MediaRecorder(target, { mimeType: mime, videoBitsPerSecond: qq[2], audioBitsPerSecond: 128000 }) : new MediaRecorder(target);
         } catch (e) { return toast("Enregistrement impossible sur ce téléphone"); }
         chunks = [];
         rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
         rec.onstop = function () {
+          if (!chunks.length) { close(); return toast("Enregistrement vide : réessaie quelques secondes"); }
           var type = (rec && rec.mimeType) || mime || "video/webm";
           var ext = type.indexOf("mp4") > -1 ? ".mp4" : ".webm";
           var blob = new Blob(chunks, { type: type });
@@ -1870,12 +1895,29 @@
         recording = false;
         shoot.classList.remove("on");
         hint.textContent = "Enregistrement…";
+        try { if (rec && rec.state === "recording") rec.requestData(); } catch (e) {}
         try { rec.stop(); } catch (e) { close(); }
       }
     };
 
     layer.querySelector("#recPhoto").onclick = function () {
       if (!stream) return;
+      try {
+        var vt = stream.getVideoTracks()[0];
+        if (window.ImageCapture && vt) {
+          new window.ImageCapture(vt).takePhoto().then(function (blob) {
+            var file;
+            try { file = new File([blob], "photo-" + Date.now() + ".jpg", { type: blob.type || "image/jpeg" }); }
+            catch (e) { blob.name = "photo-" + Date.now() + ".jpg"; file = blob; }
+            close(); handlePick(file);
+          }).catch(function () { shootPhoto(); });
+          return;
+        }
+      } catch (e) {}
+      shootPhoto();
+    };
+
+    function shootPhoto() {
       var w = video.videoWidth || 720, h = video.videoHeight || 1280;
       var canvas = document.createElement("canvas");
       canvas.width = w; canvas.height = h;
@@ -1890,8 +1932,8 @@
         catch (e) { blob.name = "photo-" + Date.now() + ".jpg"; file = blob; }
         close();
         handlePick(file);
-      }, "image/jpeg", 0.9);
-    };
+      }, "image/jpeg", 0.95);
+    }
 
     layer.querySelector("#recFlip").onclick = function () {
       facing = facing === "environment" ? "user" : "environment";

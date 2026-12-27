@@ -661,3 +661,8 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .logo-img { display: grid; place-items: center; }
 .logo-img img { display: block; border-radius: 22%; filter: drop-shadow(0 8px 18px rgba(11, 87, 255, .28)); }
 .brand-logo.logo-img img { border-radius: 26%; filter: none; }
+
+/* sélecteur de qualité caméra */
+.rec-quality { position: absolute; top: 62px; left: 0; right: 0; display: flex; gap: 8px; padding: 0 12px; justify-content: center; z-index: 3; }
+.rec-q { appearance: none; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.35); color: #fff; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 999px; }
+.rec-q.on { background: #0b57ff; border-color: #0b57ff; color: #fff; }
