@@ -103,7 +103,7 @@
   function openDrawer() {
     var groups = [
       { title: "", items: [["Appels", "phone", "calls"], ["Vidéos", "video", "reels"], ["Photos", "image", "photos"], ["Story", "clock", "story"], ["Notifications", "bell", "notifications"], ["Groupes", "users", "groups"], ["Recherche", "search", "search"], ["Live", "live", "live"]] },
-      { title: "Services", items: [["Défi", "trophy", "defis"], ["Nourriture", "food", "food"], ["Moto", "moto", "moto"], ["Localisation", "pin", "localisation"], ["Marché", "store", "market"], ["Vendre", "tag", "sell"], ["Commander", "cart", "orders"], ["Commandes", "bag", "orders"], ["Portefeuille", "wallet", "wallet"], ["Paiements", "tag", "payments"]] },
+      { title: "Services", items: [["Défi", "trophy", "defis"], ["Nourriture", "food", "food"], ["Moto", "moto", "moto"], ["Localisation", "pin", "localisation"], ["Marché", "store", "market"], ["Vendre", "tag", "sell"], ["Commander", "cart", "orders"], ["Commandes", "bag", "orders"], ["Portefeuille", "wallet", "wallet"], ["Paiements", "tag", "payments"], ["Comptes et pages", "users", "spaces"]] },
       { title: "Compte", items: [["Administration", "shield", "admin"], ["Tableau", "chart", "dashboard"], ["Pages pro", "badge", "pro"], ["Publicité", "megaphone", "ads"], ["Patron", "wallet", "patron"], ["Paramètres", "gear", "settings"], ["Politique", "shield", "policy"], ["Aide", "help", "help"], ["À propos", "info", "about"]] }
     ];
     if (!(db.me && db.me.role === "admin")) {
@@ -384,7 +384,7 @@
      Objectif : rester sous la limite du stockage (50 Mo par fichier). */
   function humanMo(b) { return (b / (1024 * 1024)).toFixed(1).replace(".0", "") + " Mo"; }
 
-  function compressVideo(file, targetBytes, onProgress) {
+  function compressVideo(file, targetBytes, onProgress, musicFile) {
     return new Promise(function (resolve, reject) {
       var v = document.createElement("video");
       v.playsInline = true;
@@ -392,8 +392,15 @@
       v.crossOrigin = "anonymous";
       var src = URL.createObjectURL(file);
       v.src = src;
-      var ac = null, finished = false;
-      function done(res, val) { if (finished) return; finished = true; try { URL.revokeObjectURL(src); } catch (e) {} try { if (ac) ac.close(); } catch (e) {} res(val); }
+      var ac = null, finished = false, musicEl = null, musicUrl = null;
+      function done(res, val) {
+        if (finished) return; finished = true;
+        try { URL.revokeObjectURL(src); } catch (e) {}
+        try { if (musicEl) musicEl.pause(); } catch (e) {}
+        try { if (musicUrl) URL.revokeObjectURL(musicUrl); } catch (e) {}
+        try { if (ac) ac.close(); } catch (e) {}
+        res(val);
+      }
       v.onerror = function () { done(reject, new Error("Format non lisible par ce navigateur")); };
       v.onloadedmetadata = function () {
         var w = v.videoWidth, h = v.videoHeight, dur = isFinite(v.duration) ? v.duration : 0;
@@ -412,6 +419,20 @@
             var node = ac.createMediaElementSource(v);
             var dest = ac.createMediaStreamDestination();
             node.connect(dest); /* pas de sortie haut-parleur : silencieux mais capté */
+            if (musicFile) {
+              try {
+                musicEl = document.createElement("audio");
+                musicUrl = URL.createObjectURL(musicFile);
+                musicEl.src = musicUrl;
+                musicEl.loop = true;
+                var mnode = ac.createMediaElementSource(musicEl);
+                var gain = ac.createGain();
+                gain.gain.value = 0.7;
+                mnode.connect(gain);
+                gain.connect(dest);
+                musicEl.play().catch(function () {});
+              } catch (e) { musicEl = null; }
+            }
             dest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
           }
         } catch (e) { ac = null; }
@@ -486,6 +507,19 @@
     if (typeof handlePick === "function") return handlePick(file, true);
   }
 
+  function mixIfNeeded() {
+    if (!ui.pick || !ui.music || ui.pick.type !== "video" || ui.pick.mixed) return Promise.resolve(ui.pick);
+    var p = ui.pick;
+    return compressVideo(p.file, PM.MAX_UPLOAD * 0.85, function (pct) { toast("Ajout du son… " + pct + "%"); }, ui.music)
+      .then(function (out) {
+        var nf = new File([out.blob], out.name, { type: out.blob.type });
+        ui.pick = { url: URL.createObjectURL(nf), type: "video", file: nf, filter: p.filter, rotate: p.rotate, start: 0, end: 0, duration: 0, mixed: true };
+        refreshPick();
+        toast("Son ajouté à la vidéo");
+        return ui.pick;
+      });
+  }
+
   function handlePick(file, forced) {
     if (!file) return;
     if (file.size > PM.MAX_UPLOAD && !forced) {
@@ -504,6 +538,7 @@
         refreshPick();
       };
       probe.src = ui.pick.url;
+      if (ui.music) mixIfNeeded().catch(function () { toast("Ajout du son impossible"); });
       return;
     }
     readImage(file).then(function (url) {
@@ -546,18 +581,21 @@
         '<button class="btn ghost sm" data-action="pickMedia" data-id="video">' + ico("video") + " " + L("Vidéos") + "</button>" +
         '<button class="btn ghost sm" data-action="pickMedia" data-id="camera">' + ico("camera") + " " + L("Caméra") + "</button>" +
         '<button class="btn ghost sm" data-action="rotateMedia">' + ico("refresh") + " " + L("Pivoter") + "</button>" +
+        '<button class="btn ghost sm" data-action="pickMusic">' + ico("mic") + " " + L("Son / musique") + "</button>" +
         '<button class="btn ghost sm" data-action="clearMedia">' + ico("x") + " " + L("Retirer") + "</button>" +
       "</div>" +
       '<input id="pubFile" type="file" accept="image/*" hidden>' +
       '<input id="pubVideo" type="file" accept="video/*" hidden>' +
       '<input id="pubCamera" type="file" accept="image/*" capture="environment" hidden>' +
       '<input id="pubCameraVideo" type="file" accept="video/*" capture="environment" hidden>' +
-      '<div class="hint">' + L("Galerie : photos et vidéos. Caméra : filme directement (2 minutes max). Vidéo jusqu’à 120 Mo.") + "</div></div>";
+      '<input id="pubMusic" type="file" accept="audio/*" hidden>' +
+      '<div class="hint">' + L("Galerie : photos et vidéos. Caméra : filme directement (2 minutes max). Vidéo jusqu’à 48 Mo, et un son du téléphone peut être ajouté.") + "</div></div>";
     return f;
   }
 
   function openCompose(type) {
     ui.pick = null;
+    ui.music = null;
     var labels = { story: "Story (24 h)", live: "Live", text: "Texte", product: "Produit", group: "Groupe", challenge: "Défi", dish: "Plat" };
     sheet(labels[type] || "Publier",
       '<div class="pad" style="padding-top:0">' + composeFields(type) +
@@ -1159,6 +1197,71 @@
       if (!r) return;
       addOrder({ kind: "ride", title: r.from + " → " + r.to, detail: r.min + " min · prix à confirmer", amount: r.price, seller: "Moto Kin", art: "ride", seed: 2, status: "Recherche d'un moto" });
       ui.ordersTab = "orders"; PM.go("orders"); toast("Course demandée");
+    },
+    pickMusic: function () {
+      var inp = PM.$("#pubMusic");
+      if (!inp) return toast("Ouvre une publication avec vidéo");
+      inp.value = "";
+      inp.onchange = function () {
+        var f = inp.files && inp.files[0];
+        if (!f) return;
+        ui.music = f;
+        toast("Son choisi : " + (f.name || "audio"));
+        if (ui.pick && ui.pick.type === "video") mixIfNeeded().catch(function () { toast("Ajout du son impossible"); });
+        else toast("Choisis maintenant la vidéo : le son sera ajouté");
+      };
+      inp.click();
+    },
+    createSpace: function (el) {
+      var type = el.dataset.type || "page";
+      var t = (PM.spaceType ? PM.spaceType(type) : { label: type, hint: "" });
+      var box = PM.overlay(
+        '<div class="pm-grab"></div>' +
+        '<h3 class="pm-title">' + t.label + "</h3>" +
+        '<p class="pm-text">' + (t.hint || "") + "</p>" +
+        '<input class="pm-input" id="spName" maxlength="60" placeholder="Nom du compte">' +
+        '<input class="pm-input" id="spPhone" inputmode="tel" placeholder="Téléphone (facultatif)">' +
+        '<textarea class="pm-input" id="spAbout" maxlength="160" placeholder="Présentation (facultatif)"></textarea>' +
+        '<button class="pm-row pm-ok" id="spSave">Créer ce compte</button>' +
+        '<button class="pm-row pm-cancel" data-x="1">Annuler</button>'
+      );
+      box.addEventListener("click", function (e) {
+        if (e.target.closest && e.target.closest("[data-x]")) return PM.closeOverlay();
+        if (!e.target.id || e.target.id !== "spSave") return;
+        var name = ((PM.$("#spName") || {}).value || "").trim();
+        if (name.length < 2) return toast("Nom : 2 caractères minimum");
+        if (!PM.cloud || !PM.cloud.createSpace) return toast("Serveur requis");
+        PM.cloud.createSpace({
+          type: type, name: name,
+          phone: ((PM.$("#spPhone") || {}).value || "").trim(),
+          about: ((PM.$("#spAbout") || {}).value || "").trim()
+        }).then(function () { PM.closeOverlay(); toast(t.label + " créé"); PM.go("spaces"); })
+          .catch(function (err) { toast(err.message); });
+      });
+    },
+    openSpace: function (el) {
+      var id = el.dataset.id;
+      try { window.localStorage.setItem("promixte.space", id); } catch (e) {}
+      toast("Compte ouvert");
+      PM.render();
+    },
+    deleteSpace: function (el) {
+      var id = el.dataset.id;
+      var sp = null;
+      (PM.db.spaces || []).forEach(function (x) { if (x.id === id) sp = x; });
+      if (!sp) return;
+      if (window.confirm("Supprimer « " + sp.name + " » ? Cette action est définitive.")) {
+        if (!PM.cloud || !PM.cloud.deleteSpace) return toast("Serveur requis");
+        PM.cloud.deleteSpace(id)
+          .then(function () {
+            try { if (window.localStorage.getItem("promixte.space") === id) window.localStorage.removeItem("promixte.space"); } catch (e) {}
+            toast("Compte supprimé");
+          })
+          .catch(function (err) { toast(err.message); });
+      }
+    },
+    activeSpaceId: function () {
+      try { return window.localStorage.getItem("promixte.space") || ""; } catch (e) { return ""; }
     },
     locateMe: function () { PM.actions.myLocation(); },
     myLocation: function () {

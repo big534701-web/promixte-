@@ -729,6 +729,20 @@
     return refresh(false).then(function () { closeOverlay(); location.reload(); });
   };
 
+  cloud.createSpace = function (body) {
+    return api("/spaces", { method: "POST", body: body }).then(function (d) {
+      if (d.state) { applyState(d.state); PM.render(); }
+      return d;
+    });
+  };
+
+  cloud.deleteSpace = function (id) {
+    return api("/spaces/" + id, { method: "DELETE" }).then(function (d) {
+      if (d.state) { applyState(d.state); PM.render(); }
+      return d;
+    });
+  };
+
   cloud.openAccounts = function () {
     var list = readAccounts();
     var me = cloud.user || {};
@@ -740,6 +754,7 @@
       '<div class="pm-grab"></div>' +
       '<h3 class="pm-title">Comptes</h3>' +
       (rows || '<p class="pm-empty">Aucun autre compte enregistré.</p>') +
+      '<button class="pm-row" data-acc="spaces"><b>Mes comptes et pages</b><span class="pm-sub">Page · Groupe · Entreprise · Boutique · Taxi-man · Motard · Restaurant · Musicien · Comédien</span></button>' +
       '<button class="pm-row" data-acc="new">+ Ajouter un autre compte</button>' +
       '<button class="pm-row pm-danger" data-acc="out">Se déconnecter de ce compte</button>' +
       '<button class="pm-row pm-cancel" data-acc="cancel">Annuler</button>'
@@ -756,6 +771,11 @@
         location.hash = "";
         openAuth("login");
         toast("Connecte-toi avec l'autre compte");
+        return;
+      }
+      if (what === "spaces") {
+        closeOverlay();
+        PM.go("spaces");
         return;
       }
       if (what === "out") {

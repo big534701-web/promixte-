@@ -774,6 +774,68 @@
       }).join("");
   }
 
+
+  var SPACE_TYPES = [
+    { id: "page",       label: "Page personnelle", icon: "user",     hint: "Mon compte de tous les jours" },
+    { id: "groupe",     label: "Groupe",           icon: "group",    hint: "Communauté, membres, publications" },
+    { id: "entreprise", label: "Entreprise",       icon: "badge",    hint: "Société, services, contact" },
+    { id: "boutique",   label: "Boutique (shop)",  icon: "store",    hint: "Produits, prix, commandes" },
+    { id: "taxi",       label: "Taxi-man",         icon: "pin",      hint: "Courses en voiture" },
+    { id: "motard",     label: "Motard",           icon: "moto",     hint: "Courses en moto" },
+    { id: "restaurant", label: "Restaurant",       icon: "food",     hint: "Plats, menu, livraison" },
+    { id: "musicien",   label: "Musicien",         icon: "mic",      hint: "Sons, défis, prestations" },
+    { id: "comedien",   label: "Comédien",         icon: "video",    hint: "Sketchs, humour, défis" }
+  ];
+
+  PM.spaceTypes = SPACE_TYPES;
+  function spaceType(id) {
+    var t = null;
+    SPACE_TYPES.forEach(function (x) { if (x.id === id) t = x; });
+    return t || SPACE_TYPES[0];
+  }
+
+  PM.spaceType = spaceType;
+
+  function screenSpaces() {
+    var me = db.me || {};
+    var spaces = db.spaces || [];
+    var activeId = PM.activeSpaceId ? PM.activeSpaceId() : "";
+    var rows = spaces.map(function (sp) {
+      var t = spaceType(sp.type);
+      var on = sp.id === activeId;
+      return '<div class="card flat" style="margin:10px 0">' +
+        '<div class="row" style="gap:10px;align-items:center">' +
+          '<span class="circle" style="width:40px;height:40px;border-radius:12px;background:var(--blue-soft,#e8efff);display:grid;place-items:center">' + ico(t.icon) + "</span>" +
+          '<div style="flex:1"><b>' + esc(sp.name) + "</b>" +
+            '<div class="tiny muted">' + L(t.label) + (on ? " · " + L("actif") : "") + "</div></div>" +
+          (on ? '<span class="tag">' + L("Actif") + "</span>" : '<button class="btn sm ghost" data-action="openSpace" data-id="' + sp.id + '">' + L("Ouvrir") + "</button>") +
+        "</div>" +
+        (sp.about ? '<p class="small muted" style="margin:8px 0 0">' + esc(sp.about) + "</p>" : "") +
+        '<button class="btn sm ghost" style="margin-top:8px" data-action="deleteSpace" data-id="' + sp.id + '">' + L("Supprimer ce compte") + "</button>" +
+      "</div>";
+    }).join("");
+
+    var grid = SPACE_TYPES.map(function (t) {
+      return '<button class="card flat" style="text-align:left;margin:0" data-action="createSpace" data-type="' + t.id + '">' +
+        '<span class="circle" style="width:38px;height:38px;border-radius:12px;background:var(--blue-soft,#e8efff);display:grid;place-items:center">' + ico(t.icon) + "</span>" +
+        "<b style=\"display:block;margin-top:8px;font-size:14px\">" + L(t.label) + "</b>" +
+        '<span class="tiny muted">' + L(t.hint) + "</span></button>";
+    }).join("");
+
+    return pageHead(L("Comptes et pages"), L("Tout ce que tu gères")) +
+      '<div class="pad">' +
+        '<div class="card"><div class="row" style="gap:12px;align-items:center">' + avatar(me, 48) +
+          '<div style="flex:1"><b>' + esc(me.name || me.phone || "") + "</b>" +
+          '<div class="tiny muted">' + L("Compte principal") + " · " + (me.role === "admin" ? L("Administrateur") : L("Membre")) + "</div></div>" +
+          '<button class="btn sm ghost" data-action="accounts">' + L("Changer") + "</button>" +
+        "</div></div>" +
+        (rows ? '<h3 class="h3" style="margin:16px 0 4px">' + L("Mes pages et comptes") + "</h3>" + rows
+              : '<div class="note">' + L("Tu n'as pas encore de page. Crée ton premier compte ci-dessous.") + "</div>") +
+        '<h3 class="h3" style="margin:18px 0 6px">' + L("Créer un compte") + "</h3>" +
+        '<div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' + grid + "</div>" +
+      "</div>";
+  }
+
   function screenLocalisation() {
     var counts = {};
     db.products.forEach(function (p) { counts[p.commune] = (counts[p.commune] || 0) + 1; });
@@ -1028,6 +1090,7 @@
     groups: screenGroups,
     live: screenLive,
     localisation: screenLocalisation,
+    spaces: screenSpaces,
     pro: screenPro,
     ads: screenAds,
     sell: screenSell,

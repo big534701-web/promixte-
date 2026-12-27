@@ -656,3 +656,8 @@ img.avatar{object-fit:cover;background:#dde3f5}
 .rec-f{flex:0 0 auto;border:0;border-radius:999px;padding:8px 14px;background:rgba(255,255,255,.16);color:#fff;font-size:.8rem;font-weight:600}
 .rec-f.on{background:#ffd233;color:#111}
 #recPreview{z-index:1}
+
+/* logo image (icône fournie) */
+.logo-img { display: grid; place-items: center; }
+.logo-img img { display: block; border-radius: 22%; filter: drop-shadow(0 8px 18px rgba(11, 87, 255, .28)); }
+.brand-logo.logo-img img { border-radius: 26%; filter: none; }

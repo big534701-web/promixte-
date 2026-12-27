@@ -240,6 +240,8 @@ function scheduleRemoteSave() {
   if (sbPending) clearTimeout(sbPending);
   sbPending = setTimeout(() => { sbPending = null; sbFlush(); }, 700);
 }
+function ensureSpaces() { if (!Array.isArray(db.spaces)) db.spaces = []; }
+
 async function initStorage() {
   if (!REMOTE) { db = loadDb(); return; }
   try {
@@ -425,6 +427,10 @@ function stateFor(meId) {
     }),
     transactions: (db.transactions || []).filter((t) => t.userId === meId).slice(-20).reverse().map((t) => ({
       id: t.id, type: t.type, label: t.label, amount: t.amount, t: hhmm(t.at)
+    })),
+    spaces: (db.spaces || []).filter((sp) => sp.ownerId === meId).map((sp) => ({
+      id: sp.id, type: sp.type, name: sp.name, phone: sp.phone || "", about: sp.about || "",
+      media: sp.media || null, followers: (sp.followers || []).length
     })),
     people: db.users.filter((u) => u.id !== meId).map(publicUser),
     posts: db.posts.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => mapPost(p, meId)),
@@ -806,7 +812,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.6.3", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.7.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -818,7 +824,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.6.3",
+      version: "9.7.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -886,7 +892,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.6.3",
+      ok: true, app: "promixte", users: db.users.length, version: "9.7.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1092,6 +1098,37 @@ async function handleApi(req, res, url) {
       place: user.place || "", city: user.city || "", country: user.country || "",
       geo: g, state: stateFor(user.id)
     });
+  }
+
+  if (p === "/api/spaces" && method === "POST") {
+    ensureSpaces();
+    const body = await readBody(req);
+    const types = ["page", "groupe", "entreprise", "boutique", "taxi", "motard", "restaurant", "musicien", "comedien"];
+    const type = types.indexOf(body.type) > -1 ? body.type : "page";
+    const name = clamp(body.name, 60).trim();
+    if (name.length < 2) return fail(res, 400, "Nom du compte : 2 caractères minimum");
+    if (db.spaces.filter((sp) => sp.ownerId === user.id).length >= 20) return fail(res, 400, "Limite de 20 comptes atteinte");
+    if (db.spaces.some((sp) => sp.type === "page" && sp.ownerId === user.id) && type === "page") {
+      return fail(res, 409, "Tu as déjà une page personnelle");
+    }
+    const sp = {
+      id: uid("sp"), type, name, ownerId: user.id, phone: digits(body.phone) || user.phone || "",
+      about: clamp(body.about, 160), media: cleanMedia(body.media), createdAt: now(), followers: []
+    };
+    db.spaces.unshift(sp);
+    saveDb(); broadcast();
+    return json(res, 201, { space: sp, state: stateFor(user.id) });
+  }
+
+  m = p.match(/^\/api\/spaces\/([^/]+)$/);
+  if (m && method === "DELETE") {
+    ensureSpaces();
+    const sp = db.spaces.find((x) => x.id === m[1]);
+    if (!sp) return fail(res, 404, "Compte introuvable");
+    if (sp.ownerId !== user.id && user.role !== "admin") return fail(res, 403, "Action réservée au propriétaire");
+    db.spaces = db.spaces.filter((x) => x.id !== sp.id);
+    saveDb(); broadcast();
+    return json(res, 200, { ok: true, state: stateFor(user.id) });
   }
 
   if (p === "/api/me" && method === "DELETE") {

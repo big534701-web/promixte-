@@ -4,7 +4,8 @@
   "use strict";
 
   var PM = (window.PM = window.PM || {});
-  PM.VERSION = "9.6.1";
+  PM.activeSpaceId = function () { try { return window.localStorage.getItem("promixte.space") || ""; } catch (e) { return ""; } };
+  PM.VERSION = "9.6.3";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };
