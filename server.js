@@ -812,7 +812,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.8.1", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.8.2", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -824,7 +824,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.8.1",
+      version: "9.8.2",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -892,7 +892,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.8.1",
+      ok: true, app: "promixte", users: db.users.length, version: "9.8.2",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1120,10 +1120,10 @@ async function handleApi(req, res, url) {
     return json(res, 201, { space: sp, state: stateFor(user.id) });
   }
 
-  m = p.match(/^\/api\/spaces\/([^/]+)$/);
-  if (m && method === "DELETE") {
+  const spaceDel = p.match(/^\/api\/spaces\/([^/]+)$/);
+  if (spaceDel && method === "DELETE") {
     ensureSpaces();
-    const sp = db.spaces.find((x) => x.id === m[1]);
+    const sp = db.spaces.find((x) => x.id === spaceDel[1]);
     if (!sp) return fail(res, 404, "Compte introuvable");
     if (sp.ownerId !== user.id && user.role !== "admin") return fail(res, 403, "Action réservée au propriétaire");
     db.spaces = db.spaces.filter((x) => x.id !== sp.id);
