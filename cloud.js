@@ -736,6 +736,17 @@
     });
   };
 
+  cloud.addSound = function (name, url) {
+    return api("/sounds", { method: "POST", body: { name: name, url: url } }).then(function (d) {
+      if (d.state) { applyState(d.state); PM.render(); }
+      return d;
+    });
+  };
+
+  cloud.useSound = function (id) {
+    return api("/sounds/" + id + "/use", { method: "POST", body: {} }).catch(function () {});
+  };
+
   cloud.deleteSpace = function (id) {
     return api("/spaces/" + id, { method: "DELETE" }).then(function (d) {
       if (d.state) { applyState(d.state); PM.render(); }

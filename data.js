@@ -5,7 +5,7 @@
 
   var PM = (window.PM = window.PM || {});
   PM.activeSpaceId = function () { try { return window.localStorage.getItem("promixte.space") || ""; } catch (e) { return ""; } };
-  PM.VERSION = "9.12.0";
+  PM.VERSION = "9.13.0";
 
   /* ---------------- utilitaires ---------------- */
   PM.$ = function (sel, root) { return (root || document).querySelector(sel); };

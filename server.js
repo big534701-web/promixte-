@@ -240,7 +240,7 @@ function scheduleRemoteSave() {
   if (sbPending) clearTimeout(sbPending);
   sbPending = setTimeout(() => { sbPending = null; sbFlush(); }, 700);
 }
-function ensureSpaces() { if (!Array.isArray(db.spaces)) db.spaces = []; }
+function ensureSpaces() { if (!Array.isArray(db.spaces)) db.spaces = []; if (!Array.isArray(db.sounds)) db.sounds = []; }
 
 async function initStorage() {
   if (!REMOTE) { db = loadDb(); return; }
@@ -812,7 +812,7 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.12.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.13.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -824,7 +824,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.12.0",
+      version: "9.13.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -915,7 +915,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.12.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.13.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1102,6 +1102,29 @@ async function handleApi(req, res, url) {
       return json(res, 200, { users: db.users.map(adminUser) });
     }
     return fail(res, 404, "Route administrateur inconnue");
+  }
+
+  if (p === "/api/sounds" && method === "POST") {
+    ensureSpaces();
+    const body = await readBody(req);
+    const url = String(body.url || "").slice(0, 400);
+    if (!/^https?:\/\//.test(url)) return fail(res, 400, "Son invalide");
+    const name = clamp(body.name, 60).trim() || "Son";
+    if (db.sounds.length > 300) return fail(res, 400, "Bibliothèque pleine");
+    const sd = { id: uid("sd"), name, url, by: user.firstName || "", uses: 0, ownerId: user.id, createdAt: now() };
+    db.sounds.unshift(sd);
+    saveDb(); broadcast();
+    return json(res, 201, { sound: sd, state: stateFor(user.id) });
+  }
+
+  const soundUse = p.match(/^\/api\/sounds\/([^/]+)\/use$/);
+  if (soundUse && method === "POST") {
+    ensureSpaces();
+    const sd = db.sounds.find((x) => x.id === soundUse[1]);
+    if (!sd) return fail(res, 404, "Son introuvable");
+    sd.uses = (sd.uses || 0) + 1;
+    saveDb();
+    return json(res, 200, { uses: sd.uses });
   }
 
   if (p === "/api/location" && method === "POST") {

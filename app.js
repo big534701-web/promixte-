@@ -1538,8 +1538,10 @@
         '<label class="pm-text" style="font-weight:600;margin-top:10px">Musique : <span id="edMusicName">' + (ui.music ? esc(ui.music.name || "son choisi") : "aucune") + "</span></label>" +
         '<input type="range" id="edMusicVol" min="0" max="100" value="' + mvol + '" style="width:100%">' +
         '<button class="pm-row" id="edPickMusic">Choisir un son du téléphone</button>' +
+        '<button class="pm-row" id="edLibrary">Sons de l\'application (déjà utilisés)</button>' +
         '<div id="edBar" class="pm-text" style="font-weight:600"></div>' +
         '<button class="pm-row" id="edExtract">Extraire le son de la vidéo</button>' +
+        '<button class="pm-row" id="edPublishSound">Publier ce son dans la bibliothèque</button>' +
         '<button class="pm-row" id="edSpeak">Écouter le texte (voix du téléphone)</button>' +
         '<button class="pm-row" id="edVoice">Ajouter la voix dans la vidéo (synthèse)</button>' +
         '<button class="pm-row pm-ok" id="edApply">Appliquer le montage</button>' +
@@ -1585,6 +1587,19 @@
           inpS.click();
           return;
         }
+        if (t.id === "edPublishSound") {
+          var fS = ui.music || ui.voice;
+          if (!fS) return toast("Extrais d'abord un son ou choisis une voix");
+          var barP = PM.$("#edBar");
+          if (barP) barP.textContent = "Envoi du son…";
+          PM.cloud.uploadFile(fS).then(function (d) {
+            return PM.cloud.addSound((fS.name || "Son").replace(/\.[^.]+$/, ""), d.url);
+          }).then(function () {
+            if (barP) barP.textContent = "Son publié dans la bibliothèque";
+            toast("Son ajouté à la bibliothèque");
+          }).catch(function (e) { if (barP) barP.textContent = ""; toast(e.message || "Envoi impossible"); });
+          return;
+        }
         if (t.id === "edExtract") {
           var bar0 = PM.$("#edBar");
           if (bar0) bar0.textContent = "Extraction du son…";
@@ -1594,6 +1609,36 @@
             var nm = PM.$("#edMusicName"); if (nm) nm.textContent = f.name;
             toast("Son extrait de la vidéo");
           }).catch(function (e) { if (bar0) bar0.textContent = ""; toast(e.message); });
+          return;
+        }
+        if (t.id === "edLibrary") {
+          var lib = (PM.db && PM.db.sounds) || [];
+          if (!lib.length) return toast("La bibliothèque est encore vide");
+          var lbox = PM.overlay(
+            '<div class="pm-grab"></div><h3 class="pm-title">Sons de l\'application</h3>' +
+            '<div class="pm-text" style="max-height:52vh;overflow:auto">' +
+            lib.map(function (sd) {
+              return '<button class="pm-row" data-snd="' + sd.id + '">' + esc(sd.name) + " · " + (sd.uses || 0) + " utilisation(s)</button>";
+            }).join("") + "</div>" +
+            '<button class="pm-row pm-cancel" data-x="1">Fermer</button>'
+          );
+          lbox.addEventListener("click", function (e2) {
+            if (e2.target.closest("[data-x]")) return PM.closeOverlay();
+            var b = e2.target.closest("[data-snd]");
+            if (!b) return;
+            var id = b.getAttribute("data-snd");
+            var sd = lib.filter(function (x) { return x.id === id; })[0];
+            if (!sd) return;
+            PM.closeOverlay();
+            toast("Chargement du son…");
+            fetch(sd.url).then(function (r) { return r.blob(); }).then(function (bl) {
+              var f = new File([bl], (sd.name || "son") + ".mp3", { type: bl.type || "audio/mpeg" });
+              ui.music = f;
+              var nm = PM.$("#edMusicName"); if (nm) nm.textContent = sd.name;
+              PM.cloud.useSound(sd.id);
+              toast("Son de l'application ajouté");
+            }).catch(function () { toast("Son indisponible"); });
+          });
           return;
         }
         if (t.id === "edVoice") {
