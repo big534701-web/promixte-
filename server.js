@@ -815,8 +815,48 @@ async function handleApi(req, res, url) {
   const p = url.pathname;
   const method = req.method;
 
+  /* ---------------- code source complet, en un seul bloc copiable ---------------- */
+  if (p === "/api/code" && method === "GET") {
+    try {
+      let body;
+      if (typeof EMBEDDED !== "undefined" && Object.keys(EMBEDDED).length) {
+        body = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
+      } else {
+        const dir = path.join(__dirname, "public");
+        const files = ["index.html", "styles.css", "data.js", "screens.js", "cloud.js", "rtc.js", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.png"];
+        const head = ["/* ProMixte - version mono-fichier generee automatiquement */", "const EMBEDDED = {};"];
+        for (const f of files) {
+          const fp = path.join(dir, f);
+          if (fs.existsSync(fp)) head.push("EMBEDDED[" + JSON.stringify(f) + "] = \"" + fs.readFileSync(fp).toString("base64") + "\";");
+        }
+        body = head.join("\n") + "\n" + fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
+      }
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return res.end(body);
+    } catch (e) {
+      return fail(res, 500, "Lecture impossible : " + e.message);
+    }
+  }
+
+  if (p === "/code" && method === "GET") {
+    const page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+      + '<title>Code ProMixte</title><style>body{margin:0;font:15px system-ui;background:#0d1117;color:#e6edf3}'
+      + 'header{position:sticky;top:0;background:#161b22;padding:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #30363d}'
+      + 'button{font:600 14px system-ui;padding:10px 14px;border-radius:10px;border:0;background:#1f6feb;color:#fff}'
+      + 'button.alt{background:#30363d}textarea{width:100%;height:calc(100vh - 62px);box-sizing:border-box;border:0;background:#0d1117;color:#9ecbff;font:12px/1.45 ui-monospace,monospace;padding:10px}'
+      + 'span{opacity:.75;font-size:12px}</style>'
+      + '<header><button id="cp">Copier tout le code</button><button class="alt" id="sel">Tout selectionner</button><span id="st"></span></header>'
+      + '<textarea id="ta" readonly spellcheck="false">Chargement du code...</textarea>'
+      + '<script>fetch("/api/code",{cache:"no-store"}).then(r=>r.text()).then(t=>{var a=document.getElementById("ta");a.value=t;document.getElementById("st").textContent=Math.round(t.length/1024)+" Ko";});'
+      + 'document.getElementById("cp").onclick=function(){var a=document.getElementById("ta");a.focus();a.select();'
+      + 'if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(a.value).then(function(){document.getElementById("st").textContent="Copie !"})}else{document.execCommand("copy")}};'
+      + 'document.getElementById("sel").onclick=function(){var a=document.getElementById("ta");a.focus();a.select()};</script>';
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    return res.end(page);
+  }
+
   if (p === "/api/version" && method === "GET") {
-    return json(res, 200, { version: "9.14.0", setup: needsSetup(), persistent: PERSISTENT });
+    return json(res, 200, { version: "9.15.0", setup: needsSetup(), persistent: PERSISTENT });
   }
   if (p === "/api/diag" && method === "GET") {
     const known = [
@@ -828,7 +868,7 @@ async function handleApi(req, res, url) {
     const present = {};
     known.forEach((k) => { present[k] = !!process.env[k]; });
     const out = {
-      version: "9.14.0",
+      version: "9.15.0",
       storage: REMOTE ? "supabase" : "local",
       configSource: SB_SOURCE,
       bucket: SB_BUCKET,
@@ -919,7 +959,7 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/health" && method === "GET") {
     return json(res, 200, {
-      ok: true, app: "promixte", users: db.users.length, version: "9.14.0",
+      ok: true, app: "promixte", users: db.users.length, version: "9.15.0",
       posts: db.posts.length, media: db.posts.filter((x) => x.media).length,
       persistent: REMOTE || PERSISTENT,
       storage: REMOTE ? "supabase" : (PERSISTENT ? "disque" : "local"),
@@ -1803,7 +1843,18 @@ function serveStatic(req, res, pathname) {
   if (fs.existsSync(inPublic) && fs.statSync(inPublic).isFile()) return serveFile(req, res, inPublic, false);
   const atRoot = path.join(__dirname, path.normalize(rel));
   if (!atRoot.startsWith(__dirname)) return notFound(res);
-  return serveFile(req, res, atRoot, false);
+  if (fs.existsSync(atRoot) && fs.statSync(atRoot).isFile()) return serveFile(req, res, atRoot, false);
+  /* 3) version mono-fichier : ressources embarquées dans le .js */
+  if (typeof EMBEDDED !== "undefined" && EMBEDDED[rel]) {
+    const buf = Buffer.from(EMBEDDED[rel], "base64");
+    res.writeHead(200, {
+      "content-type": MIME[path.extname(rel)] || "application/octet-stream",
+      "content-length": buf.length,
+      "cache-control": "public, max-age=120"
+    });
+    return res.end(buf);
+  }
+  return notFound(res);
 }
 function notFound(res) {
   res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
