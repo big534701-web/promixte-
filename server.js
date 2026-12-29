@@ -823,7 +823,7 @@ async function handleApi(req, res, url) {
         body = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
       } else {
         const dirs = [path.join(__dirname, "public"), __dirname];
-        const files = ["index.html", "styles.css", "data.js", "screens.js", "cloud.js", "rtc.js", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.png"];
+        const files = ["index.html", "styles.css", "media-cache.js", "data.js", "screens.js", "cloud.js", "rtc.js", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.png"];
         const head = ["/* ProMixte - version mono-fichier generee automatiquement */", "const EMBEDDED = {};"];
         for (const f of files) {
           const fp = dirs.map((d) => path.join(d, f)).find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
