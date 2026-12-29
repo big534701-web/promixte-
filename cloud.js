@@ -86,6 +86,9 @@
     return fetch("/api/upload", { method: "POST", headers: headers, body: file }).then(function (res) {
       return res.json().then(function (data) {
         if (!res.ok) throw new Error(data.error || "Envoi impossible");
+        if (data && data.url && window.PMLocalMedia) {
+          try { PMLocalMedia.put(data.url, file); } catch (e) {}
+        }
         return data;
       });
     });

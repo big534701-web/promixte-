@@ -148,8 +148,8 @@
       '<span class="spacer"></span><button class="icon-btn" style="color:#fff" data-action="closeLayer">' + ico("x") + "</button></div>" +
       '<div class="sv-art">' + (s.media
         ? (s.media.type === "video"
-          ? '<video src="' + esc(s.media.url) + '" controls autoplay playsinline style="width:100%;height:100%;object-fit:contain;border-radius:18px"></video>'
-          : '<img src="' + esc(s.media.url) + '" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:18px;' + (s.media.filter && s.media.filter !== "none" ? PM.FILTERS[s.media.filter] + ";" : "") + (s.media.rotate ? "transform:rotate(" + s.media.rotate + "deg);" : "") + '">')
+          ? '<video src="' + esc(PM.mediaSrc(s.media.url)) + '" controls autoplay playsinline style="width:100%;height:100%;object-fit:contain;border-radius:18px"></video>'
+          : '<img src="' + esc(PM.mediaSrc(s.media.url)) + '" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:18px;' + (s.media.filter && s.media.filter !== "none" ? PM.FILTERS[s.media.filter] + ";" : "") + (s.media.rotate ? "transform:rotate(" + s.media.rotate + "deg);" : "") + '">')
         : art(s.art, s.seed, 400, 700)) + "</div>" +
       '<div class="sv-cap">' + esc(s.caption) + "</div>" +
       '<div class="nav-zone prev" data-action="storyPrev"></div>' +
@@ -967,7 +967,7 @@
     db.products.forEach(function (x) { if (x.id === id) p = x; });
     if (!p) return;
     var body = '<div style="padding:0 16px">' +
-      '<div class="art-fill" style="border-radius:18px;overflow:hidden;height:220px">' + (p.media ? '<img src="' + esc(p.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art(p.art, p.seed, 400, 400)) + "</div>" +
+      '<div class="art-fill" style="border-radius:18px;overflow:hidden;height:220px">' + (p.media ? '<img src="' + esc(PM.mediaSrc(p.media.url)) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art(p.art, p.seed, 400, 400)) + "</div>" +
       '<h3 style="margin:12px 0 2px">' + esc(p.name) + "</h3>" +
       '<div class="bold" style="color:var(--blue);font-size:1.1rem">' + fc(p.price) + "</div>" +
       '<div class="small muted">' + esc(p.seller) + " · " + esc(p.commune) + " · " + esc(p.cat) + "</div>" +

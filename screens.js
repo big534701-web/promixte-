@@ -54,14 +54,14 @@
 
   function mediaHtml(m) {
     if (!m || !m.url) return "";
-    if (m.type === "video") return '<video src="' + esc(m.url) + '" controls playsinline preload="metadata"' + mStyle(m) + "></video>";
-    return '<img src="' + esc(m.url) + '" alt="" loading="lazy"' + mStyle(m) + ">";
+    if (m.type === "video") return '<video src="' + esc(PM.mediaSrc(m.url)) + '" controls playsinline preload="metadata"' + mStyle(m) + "></video>";
+    return '<img src="' + esc(PM.mediaSrc(m.url)) + '" alt="" loading="lazy"' + mStyle(m) + ">";
   }
 
   function storyCard(s) {
     var a = person(s.by);
     return '<button class="story" data-action="story" data-id="' + s.id + '">' +
-      (s.media ? (s.media.type === "video" ? '<video class="story-img" src="' + esc(s.media.url) + '" muted autoplay playsinline></video>' : '<img class="story-img" src="' + esc(s.media.url) + '" alt=""' + mStyle(s.media) + ">") : art(s.art, s.seed, 300, 460)) +
+      (s.media ? (s.media.type === "video" ? '<video class="story-img" src="' + esc(PM.mediaSrc(s.media.url)) + '" muted autoplay playsinline></video>' : '<img class="story-img" src="' + esc(PM.mediaSrc(s.media.url)) + '" alt=""' + mStyle(s.media) + ">") : art(s.art, s.seed, 300, 460)) +
       '<span class="shade"></span><span class="name">' + esc(a.name.split(" ")[0]) + "</span></button>";
   }
 
@@ -410,7 +410,7 @@
   /* ---------------- marché ---------------- */
   function productCard(p) {
     return '<div class="product"><button class="ph" data-action="productSheet" data-id="' + p.id + '" style="border:0;padding:0">' +
-      (p.media ? '<img src="' + esc(p.media.url) + '" alt="" loading="lazy"' + mStyle(p.media) + ">" : art(p.art, p.seed, 300, 300)) + "</button>" +
+      (p.media ? '<img src="' + esc(PM.mediaSrc(p.media.url)) + '" alt="" loading="lazy"' + mStyle(p.media) + ">" : art(p.art, p.seed, 300, 300)) + "</button>" +
       '<div class="info"><b>' + esc(p.name) + "</b><span class=\"price\">" + fc(p.price) + "</span>" +
       '<span class="seller">' + esc(p.seller) + " · " + esc(p.commune) + "</span>" +
       '<button class="btn sm primary add" data-action="addToCart" data-id="' + p.id + '">' + L("Ajouter au panier") + "</button></div></div>";
@@ -444,7 +444,7 @@
     if (restos.length) {
       head += '<div class="section-title">' + L("Restaurants") + "</div>" +
         restos.map(function (r) {
-          return '<div class="order-item"><span class="thumb">' + (r.photo ? '<img src="' + esc(r.photo) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
+          return '<div class="order-item"><span class="thumb">' + (r.photo ? '<img src="' + esc(PM.mediaSrc(r.photo)) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
             '<div class="body"><b>' + esc(r.name) + "</b><span>" + esc(r.about || "") + "</span>" +
             '<span class="small muted">' + esc(r.phone || "") + "</span></div>" +
             '<div style="display:flex;flex-direction:column;gap:6px">' +
@@ -466,7 +466,7 @@
         '<input id="dishPhoto" type="file" accept="image/*" hidden><div id="dishPhotoPrev" class="media-pick" style="margin-top:10px;min-height:0;border:0"></div></div>' +
         '<button class="btn primary block" data-action="addDish">' + L("Publier le plat") + "</button>" +
         (myDishes.length ? myDishes.map(function (d) {
-          return '<div class="order-item"><span class="thumb">' + (d.media ? '<img src="' + esc(d.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 1, 100, 100)) + "</span>" +
+          return '<div class="order-item"><span class="thumb">' + (d.media ? '<img src="' + esc(PM.mediaSrc(d.media.url)) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 1, 100, 100)) + "</span>" +
             '<div class="body"><b>' + esc(d.name) + "</b><span>" + fc(d.price) + "</span></div></div>";
         }).join("") : "") + "</div>"
       : '<div class="pad" style="padding-top:0"><div class="field"><label>' + L("Nom du restaurant") + '</label><input id="restoName" maxlength="60" placeholder="Ex. Chez Mama Nicole"></div>' +
@@ -477,7 +477,7 @@
     head += '<div class="section-title">' + L("Plats disponibles") + "</div>" +
       (db.dishes.length ? db.dishes.map(function (d) {
         return '<div class="order-item" style="align-items:flex-start"><span class="thumb" style="width:76px;height:76px;flex:0 0 76px">' +
-          (d.media ? '<img src="' + esc(d.media.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
+          (d.media ? '<img src="' + esc(PM.mediaSrc(d.media.url)) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : art("food", 2, 100, 100)) + "</span>" +
           '<div class="body"><b>' + esc(d.name) + "</b><span>" + esc(d.seller) + " · " + esc(d.commune) + "</span>" +
           '<span class="tiny muted">' + L("Prêt en") + " " + esc(d.prep) + "</span><br>" +
           '<button class="btn sm primary" style="margin-top:8px" data-action="orderDish" data-id="' + d.id + '">' + L("Commander") + " · " + fc(d.price) + "</button></div></div>";
